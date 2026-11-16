@@ -215,13 +215,13 @@ button:disabled,select:disabled,input:disabled{opacity:.55;cursor:not-allowed}
       <h2>Transmitir</h2>\n      <a class="autotest-link" href="autotest.html">Executar autotest local</a>
       <div class="settings-grid primary-settings">
         <label>Resolução
-          <select id="res"><option value="720">720p</option><option value="1080" selected>1080p</option><option value="1440">1440p (2K)</option></select>
+          <select id="res"><option value="720" selected>720p</option><option value="1080">1080p</option><option value="1440">1440p (2K)</option></select>
         </label>
         <label>FPS
           <select id="fps"><option value="30">30</option><option value="60" selected>60</option></select>
         </label>
         <label>Bitrate (kbps)
-          <input id="br" type="number" min="500" max="30000" step="500" value="6000">
+          <input id="br" type="number" min="500" max="30000" step="500" value="4000">
         </label>
         <label>Prioridade
           <select id="prio"><option value="fps" selected>Fluidez (FPS)</option><option value="res">Nitidez (resolução)</option></select>
@@ -270,7 +270,7 @@ button:disabled,select:disabled,input:disabled{opacity:.55;cursor:not-allowed}
         <button id="go">Iniciar transmissão</button>
         <button id="stop" class="bad hide">Parar transmissão</button>
       </div>
-      <p class="mut helper-text">Escolha a tela ou janela e marque “compartilhar áudio” para enviar o som. Resolução, FPS e bitrate podem ser mudados durante a transmissão.</p>
+      <p class="mut helper-text">Para priorizar estabilidade, comece em 720p e 60 FPS com 4 Mbps. 1080p exige mais upload; resolução, FPS e bitrate podem ser ajustados durante a transmissão.</p>
       <p id="hw" class="mut info-panel"></p>
 
       <div id="live" class="hide" style="display:grid;gap:12px">
@@ -1014,6 +1014,7 @@ async function vstats() {
       const dt = Math.max(0.1, (now.t - vprev.t) / 1000);
       const recF = Math.max(0, (now.rec - vprev.rec) / dt);
       const decF = Math.max(0, (now.dec - vprev.dec) / dt);
+      if (decF > 0) viewerRetry = 0;
       const dropDelta = Math.max(0, now.drp - vprev.drp);
       const packetDelta = Math.max(0, now.packets - vprev.packets);
       const lostDelta = Math.max(0, now.lost - vprev.lost);
@@ -1148,13 +1149,13 @@ function join(id, isPublic = false) {
 function scheduleViewerReconnect(reason) {
   clearTimeout(viewerConnectTimer); viewerConnectTimer = null;
   if (viewerLeaving || !viewerTargetId || viewerReconnectTimer) return;
-  if (viewerRetry >= 5) {
+  if (viewerRetry >= 8) {
     say('Não foi possível recuperar a transmissão automaticamente. Tente entrar novamente.', true);
     return;
   }
-  const delays = [1500, 2500, 4000, 7000, 10000];
+  const delays = [1500, 2500, 4000, 7000, 10000, 15000, 20000, 30000];
   const delay = delays[viewerRetry++];
-  say(`${reason || 'Conexão interrompida.'} Tentando reconectar (${viewerRetry}/5)…`, true);
+  say(`${reason || 'Conexão interrompida.'} Tentando reconectar (${viewerRetry}/8)…`, true);
   viewerReconnectTimer = setTimeout(() => {
     viewerReconnectTimer = null;
     if (!viewerLeaving && viewerTargetId) connectViewer(viewerTargetId, viewerNick, viewerRequestedPublic);
