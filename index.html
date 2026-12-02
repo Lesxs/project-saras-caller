@@ -194,6 +194,9 @@ button:disabled,select:disabled,input:disabled{opacity:.55;cursor:not-allowed}
 .mobile-viewer #stage:fullscreen video{max-height:none}
 .mobile-viewer #stage .player-controls{padding-bottom:max(8px,env(safe-area-inset-bottom))}
 .mobile-viewer #live-list-title{letter-spacing:.01em}
+.mobile-viewer #viewer-tools,.mobile-viewer #diagtools{display:grid;gap:10px}
+.mobile-viewer #diagtools{align-items:start}
+
 
 </style>
 </head>
@@ -307,10 +310,16 @@ button:disabled,select:disabled,input:disabled{opacity:.55;cursor:not-allowed}
           <div class="list-panel"><h2>Assistindo</h2><ul id="vw"></ul></div>
         </div>
       </div>
-      <div id="diagtools" class="action-row hide" aria-live="polite">
-        <button id="diagcopy" class="sec" type="button">Copiar diagnóstico da transmissão</button>
-        <span id="diagstatus" class="mut">O relatório inclui métricas e eventos técnicos, sem nomes ou identificadores dos participantes.</span>
-      </div>
+    </div>
+
+    <div id="viewer-tools" class="box hide" aria-live="polite">
+      <p id="viewer-state" class="mut">Preparando conexão com a transmissão…</p>
+      <div class="action-row"><button id="viewer-cancel" class="sec" type="button">Cancelar entrada</button></div>
+    </div>
+
+    <div id="diagtools" class="box action-row hide" aria-live="polite">
+      <button id="diagcopy" class="sec" type="button">Copiar relatório da sessão</button>
+      <span id="diagstatus" class="mut">O relatório inclui métricas e eventos técnicos, sem nomes ou identificadores dos participantes.</span>
     </div>
 
     <div id="stage" class="hide">
@@ -1331,6 +1340,8 @@ function join(id, isPublic = false) {
   diagEvent('VIEWER_JOIN_REQUEST', { visibility: isPublic ? 'public' : 'private' });
   clearTimeout(viewerConnectTimer); viewerConnectTimer = null;
   viewerTargetId = id; viewerNick = $('nick').value.trim(); viewerRequestedPublic = !!isPublic; viewerRetry = 0; viewerLeaving = false;
+  $('viewer-state').textContent = isPublic ? 'Conectando à transmissão pública…' : 'Solicitação enviada. Aguardando aprovação do transmissor…';
+  $('viewer-tools').classList.remove('hide');
   clearTimeout(viewerReconnectTimer);
   say(isPublic ? 'Entrando na live pública…' : 'Solicitando entrada na live privada…');
   connectViewer(id, viewerNick, isPublic);
@@ -1406,6 +1417,7 @@ function connectViewer(id, nick, isPublic = false) {
       if (peer !== vp) return;
       clearTimeout(viewerConnectTimer); viewerConnectTimer = null;
       const v = $('v'); v.srcObject = s; $('stage').classList.remove('hide');
+      $('viewer-tools').classList.add('hide');
       showVideoWait('Conexão estabelecida. Aguardando os primeiros quadros…');
       tag('Conectado', 1);
       diagEvent('VIEWER_MEDIA_STREAM_RECEIVED', { videoTracks: s.getVideoTracks().length, audioTracks: s.getAudioTracks().length });
@@ -1425,7 +1437,7 @@ function connectViewer(id, nick, isPublic = false) {
   peer.on('error', e => {
     diagEvent('VIEWER_PEER_ERROR', { type: e && e.type ? e.type : 'unknown' });
     if (peer !== vp || viewerLeaving) return;
-    if (e.type === 'peer-unavailable') { lives.delete(id); drawLives(); say('Essa live já acabou.', true); viewerTargetId = null; return; }
+    if (e.type === 'peer-unavailable') { lives.delete(id); drawLives(); say('Essa live já acabou ou o transmissor ficou indisponível.', true); leave(); return; }
     scheduleViewerReconnect('Falha de conexão: ' + e.type + '.');
   });
 }
@@ -1470,11 +1482,13 @@ function leave() {
   if (p) p.destroy();
   $('v').srcObject = null; hideVideoWait(); hideCam();
   $('stage').classList.add('hide');
+  $('viewer-tools').classList.add('hide');
   if (document.fullscreenElement) document.exitFullscreen();
   tag(stream ? 'Ao vivo' : 'Offline', !!stream);
   if (sessionDiag && sessionDiag.context === 'directory') diagFinish('viewer_left');
 }
 $('leave').onclick = () => { leave(); say(''); };
+$('viewer-cancel').onclick = () => { leave(); say('Tentativa de entrada encerrada. O relatório de diagnóstico está disponível abaixo.'); };
 $('camb').onclick = () => { const hid = $('cv').classList.toggle('hide'); $('camb').textContent = hid ? 'Mostrar câmera' : 'Ocultar câmera'; };
 
 $('mt').onclick = () => { const v = $('v'); v.muted = !v.muted; if (!v.muted && v.volume === 0) v.volume = 0.5; };
