@@ -402,8 +402,73 @@ function diagEvent(event, data = {}) {
     sessionDiag.chars -= removed.length + 1;
     sessionDiag.dropped++;
   }
-  const critical = new Set(['SESSION_START','GROUP_SESSION_START','VIEWER_JOIN_REQUEST','VIEWER_PEER_OPEN','VIEWER_PEER_ERROR','VIEWER_CONTROL_OPEN','VIEWER_CONTROL_ERROR','VIEWER_CONTROL_OPEN_TIMEOUT','VIEWER_PEER_OPEN_TIMEOUT','VIEWER_RETRY_EXHAUSTED','VIEWER_WEBRTC_STATE','VIEWER_CALL_ERROR']);
+  const critical = new Set(['SESSION_START','GROUP_SESSION_START','VIEWER_JOIN_REQUEST','VIEWER_PEER_OPEN','VIEWER_PEER_ERROR','VIEWER_CONTROL_OPEN','VIEWER_CONTROL_ERROR','VIEWER_CONTROL_OPEN_TIMEOUT','VIEWER_PEER_OPEN_TIMEOUT','VIEWER_RETRY_EXHAUSTED','VIEWER_WEBRTC_STATE','VIEWER_CALL_ERROR','SENDER_RTC_PEER_CONNECTION_FOUND','VIEWER_RTC_PEER_CONNECTION_FOUND','SENDER_RTC_CONNECTION_STATE','VIEWER_RTC_CONNECTION_STATE','SENDER_RTC_ICE_CONNECTION_STATE','VIEWER_RTC_ICE_CONNECTION_STATE','SENDER_RTC_SCTP_STATE','VIEWER_RTC_SCTP_STATE']);
   if (critical.has(event) || performance.now() - lastDiagCheckpointAt >= 5000) diagSaveCheckpoint();
+}
+
+
+const diagPcMonitors = new WeakSet();
+function diagMonitorPeerConnection(conn, side) {
+  if (!conn || typeof conn !== 'object') return;
+  let attempts = 0;
+  const attachTimer = setInterval(() => {
+    attempts++;
+    const pc = conn.peerConnection || conn._peerConnection || null;
+    if (pc && typeof pc.addEventListener === 'function') {
+      clearInterval(attachTimer);
+      if (diagPcMonitors.has(pc)) return;
+      diagPcMonitors.add(pc);
+      const snapshot = () => ({
+        connectionState: pc.connectionState || 'unknown',
+        iceConnectionState: pc.iceConnectionState || 'unknown',
+        iceGatheringState: pc.iceGatheringState || 'unknown',
+        signalingState: pc.signalingState || 'unknown',
+        sctpState: pc.sctp && pc.sctp.transport ? pc.sctp.transport.state : 'unavailable'
+      });
+      const record = event => diagEvent(side + '_RTC_' + event, snapshot());
+      diagEvent(side + '_RTC_PEER_CONNECTION_FOUND', snapshot());
+      pc.addEventListener('connectionstatechange', () => record('CONNECTION_STATE'));
+      pc.addEventListener('iceconnectionstatechange', () => record('ICE_CONNECTION_STATE'));
+      pc.addEventListener('icegatheringstatechange', () => record('ICE_GATHERING_STATE'));
+      pc.addEventListener('signalingstatechange', () => record('SIGNALING_STATE'));
+      pc.addEventListener('icecandidateerror', e => diagEvent(side + '_RTC_ICE_CANDIDATE_ERROR', {
+        errorCode: Number.isFinite(e.errorCode) ? e.errorCode : null,
+        errorText: String(e.errorText || 'unknown').slice(0, 100)
+      }));
+      if (pc.sctp && pc.sctp.transport && typeof pc.sctp.transport.addEventListener === 'function') {
+        pc.sctp.transport.addEventListener('statechange', () => record('SCTP_STATE'));
+      }
+      let samples = 0;
+      const statsTimer = setInterval(async () => {
+        if (samples++ >= 6 || pc.signalingState === 'closed') { clearInterval(statsTimer); return; }
+        try {
+          const stats = await pc.getStats();
+          let pair = null;
+          stats.forEach(item => {
+            if (item.type === 'candidate-pair' && (item.selected || item.nominated && item.state === 'succeeded')) pair = item;
+          });
+          if (pair) {
+            const local = stats.get(pair.localCandidateId);
+            const remote = stats.get(pair.remoteCandidateId);
+            diagEvent(side + '_RTC_SELECTED_CANDIDATE_PAIR', {
+              state: pair.state || 'unknown',
+              localCandidateType: local && local.candidateType || 'unknown',
+              remoteCandidateType: remote && remote.candidateType || 'unknown',
+              protocol: local && local.protocol || 'unknown',
+              currentRoundTripTimeMs: Number.isFinite(pair.currentRoundTripTime) ? Math.round(pair.currentRoundTripTime * 1000) : null
+            });
+          } else {
+            diagEvent(side + '_RTC_CANDIDATE_PAIR_PENDING', snapshot());
+          }
+        } catch (e) {
+          diagEvent(side + '_RTC_GET_STATS_ERROR', { name: e && e.name || 'unknown' });
+          clearInterval(statsTimer);
+        }
+      }, 2000);
+      return;
+    }
+    if (attempts >= 100) clearInterval(attachTimer);
+  }, 100);
 }
 
 function diagSaveCheckpoint() {
@@ -747,6 +812,7 @@ async function start() {
   });
   hp.on('connection', conn => {
     diagEvent('VIEWER_CONTROL_INCOMING', {});
+    diagMonitorPeerConnection(conn, 'SENDER');
     conn.on('open', () => diagEvent('VIEWER_CONTROL_CHANNEL_OPEN', {}));
     conn.on('error', e => diagEvent('VIEWER_CONTROL_CHANNEL_ERROR', { type: e && e.type ? e.type : 'unknown' }));
     conn.on('data', d => {
@@ -1397,6 +1463,7 @@ function connectViewer(id, nick, isPublic = false) {
     if (peer !== vp || viewerLeaving) return;
     diagEvent('VIEWER_PEER_OPEN', {});
     const conn = vconn = peer.connect(id, { reliable: true });
+    diagMonitorPeerConnection(conn, 'VIEWER');
     conn.on('open', () => {
       if (conn !== vconn) return;
       clearTimeout(viewerConnectTimer); viewerConnectTimer = null;
