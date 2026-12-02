@@ -377,6 +377,7 @@ function diagBuildReport(active = false) {
   return [
     'SARASCALE — RELATÓRIO TÉCNICO DE TRANSMISSÃO',
     'Formato: diagnóstico local; horários em ISO 8601; tempos relativos em segundos.',
+    'FPS de captura usa media-source.frames do WebRTC quando disponível; FPS exibido usa getVideoPlaybackQuality quando disponível.',
     `Início: ${s.startedAt}`,
     'Privacidade: nomes, IDs de sala/peer, endereços e credenciais não são registrados.',
     `Linhas descartadas pelo limite de armazenamento: ${s.dropped}`,
@@ -596,10 +597,10 @@ function constraints() {
 $('go').onclick = start; $('stop').onclick = stop;
 
 async function start() {
+  if (!grp) return say('Entre em um grupo primeiro.', true);
   diagBegin();
   if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
   if (actx && actx.state === 'suspended') actx.resume();
-  if (!grp) return say('Entre em um grupo primeiro.', true);
   liveVisibility = $('visibility').value === 'public' ? 'public' : 'private';
   const mode = $('asrc').value, raw = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
   const opts = { video: constraints(), audio: mode === 'none' || (mode === 'win' && !WIN_AUDIO) ? false : raw };
@@ -627,7 +628,7 @@ async function start() {
     audioTracks: at.length,
     videoTrackState: vt.readyState
   });
-  vt.onended = stop;
+  vt.onended = () => { diagEvent('CAPTURE_TRACK_ENDED', { readyState: vt.readyState }); stop(); };
   vt.addEventListener('mute', () => {
     if (!stream || vt.readyState !== 'live') return;
     diagEvent('CAPTURE_MUTED', { readyState: vt.readyState });
@@ -1030,10 +1031,14 @@ async function applyBr(call) {
 }
 
 ['res', 'fps', 'prio'].forEach(k => $(k).onchange = () => {
+  diagEvent('STREAM_SETTING_CHANGED', { setting: k, value: $(k).value });
   if (stream && (k === 'res' || k === 'fps')) stream.getVideoTracks()[0].applyConstraints(constraints()).catch(() => {});
   viewers.forEach(v => { v.tierIndex = 0; v.badSamples = 0; v.goodSamples = 0; applyBr(v.call); });
 });
-$('br').onchange = () => viewers.forEach(v => applyBr(v.call));
+$('br').onchange = () => {
+  diagEvent('STREAM_SETTING_CHANGED', { setting: 'bitrateKbps', value: Number($('br').value) });
+  viewers.forEach(v => applyBr(v.call));
+};
 
 async function stats() {
   const statsStarted = performance.now();
@@ -1090,6 +1095,8 @@ async function stats() {
         remote: remote.recF !== undefined ? {
           receivedFps: Number((remote.recF || 0).toFixed(2)),
           decodedFps: Number((remote.decF || 0).toFixed(2)),
+          displayedFps: Number.isFinite(remote.displayF) ? Number(remote.displayF.toFixed(2)) : null,
+          displayedDroppedFrames: Number.isFinite(remote.displayDropped) ? remote.displayDropped : null,
           lossPercent: Number((100 * (remote.lossRate || 0)).toFixed(2)),
           dropPercent: Number((100 * (remote.dropRate || 0)).toFixed(2)),
           jitterMs: Number(((remote.jitter || 0) * 1000).toFixed(2)),
@@ -1108,7 +1115,7 @@ async function stats() {
       const localText = `Captura ${Math.round(capF)} fps · codificação ${Math.round(encF)} fps · envio ${Math.round(sntF)} fps · ${encMs.toFixed(1)} ms/quadro`;
       const netText = `${kbps} kbps enviados${avail ? ` · banda estimada ${avail} kbps` : ''}${rtt ? ` · RTT ${rtt} ms` : ''} · limite ${lim}`;
       summary.push(`${v.nick}: ${localText}\n${cod} · ${o.encoderImplementation || 'encoder não identificado'}${o.powerEfficientEncoder === true ? ' (GPU eficiente reportada)' : o.powerEfficientEncoder === false ? ' (GPU eficiente não reportada)' : ' (aceleração não informada)'} · ${netText}`);
-      const remoteText = remote.recF !== undefined ? `Recebido ${Math.round(remote.recF)} fps · decodificado ${Math.round(remote.decF || 0)} fps · perda ${(100 * (remote.lossRate || 0)).toFixed(1)}% · descarte ${(100 * (remote.dropRate || 0)).toFixed(1)}% · jitter ${Math.round((remote.jitter || 0) * 1000)} ms · RTT ${Math.round(remote.rtt || 0)} ms · congelamentos ${remote.freezes || 0}` : 'Aguardando métricas do espectador…';
+      const remoteText = remote.recF !== undefined ? `Recebido ${Math.round(remote.recF)} fps · decodificado ${Math.round(remote.decF || 0)} fps${Number.isFinite(remote.displayF) ? ' · exibido ' + Math.round(remote.displayF) + ' fps' : ''} · perda ${(100 * (remote.lossRate || 0)).toFixed(1)}% · descarte ${(100 * (remote.dropRate || 0)).toFixed(1)}% · jitter ${Math.round((remote.jitter || 0) * 1000)} ms · RTT ${Math.round(remote.rtt || 0)} ms · congelamentos ${remote.freezes || 0}` : 'Aguardando métricas do espectador…';
       details.push({ nick: v.nick, localText, remoteText, why, bgp, drop });
     } catch (e) {
       details.push({ nick: v.nick, localText: 'Não foi possível ler as métricas locais.', remoteText: '', why: 'Verifique a conexão', bgp: false, drop: 0 });
@@ -1138,8 +1145,11 @@ async function vstats() {
       else if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded' && (!cp || s.bytesReceived > cp.bytesReceived)) cp = s;
     });
     if (!i) return;
+    const playbackQuality = $('v').getVideoPlaybackQuality ? $('v').getVideoPlaybackQuality() : null;
     const now = {
       t: i.timestamp, rec: i.framesReceived || 0, dec: i.framesDecoded || 0,
+      playback: playbackQuality ? playbackQuality.totalVideoFrames : null,
+      playbackDropped: playbackQuality ? playbackQuality.droppedVideoFrames : null,
       drp: i.framesDropped || 0, lost: i.packetsLost || 0,
       packets: i.packetsReceived || 0, freezes: i.freezeCount || 0, bytes: i.bytesReceived || 0, jitter: Math.max(0, i.jitter || 0),
       audioPackets: a ? (a.packetsReceived || 0) : null, audioBytes: a ? (a.bytesReceived || 0) : null,
@@ -1149,6 +1159,8 @@ async function vstats() {
       const dt = Math.max(0.1, (now.t - vprev.t) / 1000);
       const recF = Math.max(0, (now.rec - vprev.rec) / dt);
       const decF = Math.max(0, (now.dec - vprev.dec) / dt);
+      const displayF = now.playback !== null && vprev.playback !== null ? Math.max(0, (now.playback - vprev.playback) / dt) : null;
+      const displayDropped = now.playbackDropped !== null && vprev.playbackDropped !== null ? Math.max(0, now.playbackDropped - vprev.playbackDropped) : null;
       const dropDelta = Math.max(0, now.drp - vprev.drp);
       const packetDelta = Math.max(0, now.packets - vprev.packets);
       const lostDelta = Math.max(0, now.lost - vprev.lost);
@@ -1172,12 +1184,12 @@ async function vstats() {
         say('O áudio parece ter parado. Tentando recuperar a transmissão…', true);
         scheduleViewerReconnect('O fluxo de áudio parou enquanto o vídeo continuou.');
       }
-      $('vst').textContent = `Recebido ${Math.round(recF)} fps · decodificado ${Math.round(decF)} fps · ${kbps} kbps\n` +
+      $('vst').textContent = `Recebido ${Math.round(recF)} fps · decodificado ${Math.round(decF)} fps${displayF === null ? '' : ' · exibido ' + Math.round(displayF) + ' fps'} · ${kbps} kbps\n` +
         `Perda ${(100 * lossRate).toFixed(1)}% · descarte ${(100 * dropRate).toFixed(1)}% · jitter ${Math.round(jitter * 1000)} ms · congelamentos ${now.freezes}\n` +
         `${((codecs[i.codecId] || {}).mimeType || '?').replace('video/', '')} · ${i.decoderImplementation || 'decoder não identificado'}${i.powerEfficientDecoder === true ? ' (GPU eficiente reportada)' : i.powerEfficientDecoder === false ? ' (GPU eficiente não reportada)' : ' (aceleração não informada)'} · RTT ${Math.round(rtt)} ms` +
         (a ? `\nÁudio: jitter ${Math.round(now.audioJitter * 1000)} ms · perda ${Math.max(0, now.audioLost)} pacotes` : '');
       if (vconn && vconn.open && now.t - (vreportAt || 0) >= 3500) {
-        vconn.send({ t: 'qstats', recF, decF, lossRate, dropRate, rtt, jitter, freezes: vfreezePending, audioJitter: now.audioJitter });
+        vconn.send({ t: 'qstats', recF, decF, displayF, displayDropped, lossRate, dropRate, rtt, jitter, freezes: vfreezePending, audioJitter: now.audioJitter });
         vreportAt = now.t; vfreezePending = 0;
       }
     }
