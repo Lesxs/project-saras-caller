@@ -181,3 +181,37 @@ Para cada mudança relevante que for proposta para integração:
 - Limitações e riscos: EventSource pode emitir eventos de erro transitórios enquanto tenta reconectar; o log registra mudanças de estado, não cada repetição. A ausência de anúncio recebido no celular não prova, isoladamente, falha do servidor: pode indicar tópico/grupo diferente ou conectividade do dispositivo.
 - Reversão: reverter este PR remove apenas a instrumentação adicional e o relatório de descoberta; mantém a captura e o transporte WebRTC existentes.
 - Próximo passo: testar PC + Android no mesmo grupo e usar os eventos para localizar precisamente a etapa que falha.
+
+
+### 2026-12-02 — Interface mobile exclusiva para espectador
+- Estado: implementado na branch `ui/mobile-viewer-only`; validação sintática e estrutural executada nesta entrega; revisão do PR e teste real em celular pendentes.
+- Objetivo: manter uma única aplicação web/PWA, mas oferecer no navegador de celular somente a experiência de espectador. A interface desktop e seus recursos de transmissão devem permanecer inalterados.
+- Evidência/decisão de arquitetura:
+  - A aplicação é estática e compartilhada: `index.html`, `manifest.webmanifest` e `sw.js`; transmissão e espectador usam o mesmo código e a mesma camada PeerJS/WebRTC.
+  - A identificação mobile usa `navigator.userAgentData.mobile` quando disponível, com fallback pelo user-agent e detecção de iPadOS por toque. Não depende apenas da largura da janela.
+- Arquivos alterados:
+  - `index.html`
+  - `manifest.webmanifest`
+  - `sw.js`
+  - `docs/AUDITORIA-TECNICA.md`
+- Mudanças técnicas:
+  - No mobile, oculta integralmente o painel de transmissão, incluindo resolução, FPS, bitrate, privacidade da live, codec, áudio, câmera, captura e controles de transmissão.
+  - Adiciona uma orientação curta de modo espectador e renomeia a lista para “Transmissões disponíveis”.
+  - A função `start()` também verifica o modo mobile antes de chamar `getDisplayMedia()`, evitando que a captura seja iniciada por acionamento indireto, não apenas escondendo o botão.
+  - Mantém no mobile o acesso ao grupo, à lista de lives e aos controles de reprodução do espectador.
+  - Mantém o desktop sem alterações visuais ou funcionais intencionais.
+  - Não altera PeerJS, ntfy, sinalização, WebRTC, ICE, captura no desktop, encoder, bitrate, FPS ou adaptação de qualidade.
+  - Atualiza a descrição do PWA para comunicar o uso pelo computador e celular.
+  - Incrementa o cache do service worker de `tp-v1` para `tp-v2`, invalidando o cache anterior na ativação; a estratégia continua rede-primeiro.
+- Validação automática:
+  - A ser confirmada após revisão do conteúdo final do branch.
+- Teste real:
+  - Pendente: abrir no Chrome Android e confirmar que o painel de transmissão não aparece, que o grupo/lista continuam acessíveis e que uma live pode ser assistida.
+  - Pendente: confirmar no desktop que o painel de transmissão continua disponível e funcional.
+- Limitações e riscos:
+  - Navegadores em modo “site para computador” podem alterar o user-agent e reduzir a confiabilidade da detecção; navegadores atuais que expõem `userAgentData.mobile` oferecem o sinal preferencial.
+  - A alteração não corrige nem pretende corrigir a falha atual de conexão do vídeo; ela é exclusivamente de interface e restrição do modo de uso no celular.
+- Reversão:
+  - Reverter este PR restaura a interface compartilhada anterior e o cache PWA anterior, sem tocar no motor de transmissão.
+- Próximo passo:
+  - Revisar o PR, executar validações automatizadas, integrar após revisão e então realizar o teste real em Android e desktop.
