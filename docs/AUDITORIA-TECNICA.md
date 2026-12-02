@@ -174,7 +174,7 @@ Para cada mudança relevante que for proposta para integração:
   - O relatório registra o contexto da sessão (`transmitter` ou `directory`). Ao entrar em um grupo, o espectador inicia diagnóstico local mesmo se a lista estiver vazia; ao sair do grupo/fluxo de espectador, o relatório é finalizado e fica copiável.
   - O transmissor registra `LIVE_ANNOUNCE_RESULT` com número da tentativa, sucesso HTTP, status e duração, sem registrar tópico, código de grupo, ID ou nome.
   - A assinatura ntfy registra `DIRECTORY_SSE_OPEN`, mudanças relevantes de `DIRECTORY_SSE_ERROR` e `DIRECTORY_MESSAGE_RECEIVED` com tipo, visibilidade, idade, decisão de aceitação e motivo. Mensagens inválidas geram `DIRECTORY_MESSAGE_PARSE_ERROR`.
-  - O espectador registra solicitação de entrada, abertura/erro PeerJS, abertura/fechamento/erro do canal de controle, estado WebRTC, recebimento de mídia e erro de chamada.
+  - O espectador registra solicitação de entrada, abertura/erro PeerJS, abertura/fechamento/erro do canal de controle, estado WebRTC, recebimento de mídia e erro de chamada. O transmissor registra conexão de controle recebida, abertura do canal, recebimento do handshake do espectador e erros do canal.
   - Nenhum parâmetro de captura, encoder, bitrate, perfil adaptativo, PeerJS de transmissão ou transporte de mídia foi alterado.
 - Validação automática: JavaScript inline compilado com `new Function()`: OK. Revisão de escopo confirma que os eventos adicionados não incluem código de grupo, tópico, IDs de peer, nomes, IPs, SDP, ICE candidates ou credenciais.
 - Teste real: pendente. É necessário abrir o mesmo grupo no PC e Android, coletar os dois relatórios se a lista não funcionar e comparar publicação, assinatura e tentativa de entrada.
