@@ -6,6 +6,14 @@
 <title>Project S.A.R.A.S Caller</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#141a30">
+<script>
+  (() => {
+    const ua = navigator.userAgent || '';
+    const mobile = !!(navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|iPod|IEMobile|Windows Phone|Mobile/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+    window.SARASCALE_MOBILE_VIEWER = mobile;
+    document.documentElement.classList.toggle('mobile-viewer', mobile);
+  })();
+</script>
 <link rel="icon" type="image/png" href="icon-192.png?v=2">
 <link rel="apple-touch-icon" href="icon-192.png?v=2">
 <style>
@@ -179,6 +187,14 @@ button:disabled,select:disabled,input:disabled{opacity:.55;cursor:not-allowed}
 }
 @media (prefers-reduced-motion:reduce){.settings-disclosure>summary{scroll-behavior:auto}}
 
+/* Modo espectador em navegadores de celular; o desktop permanece inalterado. */
+.mobile-viewer #transmit-panel{display:none!important}
+.mobile-viewer #mobile-viewer-note{display:block}
+.mobile-viewer #stage video{max-height:calc(100dvh - 150px)}
+.mobile-viewer #stage:fullscreen video{max-height:none}
+.mobile-viewer #stage .player-controls{padding-bottom:max(8px,env(safe-area-inset-bottom))}
+.mobile-viewer #live-list-title{letter-spacing:.01em}
+
 </style>
 </head>
 <body>
@@ -190,6 +206,7 @@ button:disabled,select:disabled,input:disabled{opacity:.55;cursor:not-allowed}
   <!-- Grupo -->
   <div id="gbox" class="box">
     <h2>Grupo de amigos</h2>
+    <p id="mobile-viewer-note" class="mut" hidden>No celular, o Sarascale funciona como espectador. Entre no grupo para encontrar e assistir às transmissões disponíveis.</p>
     <div id="gin" class="row">
       <label>Código do grupo <input id="gc" placeholder="ex.: 3fa9-c21b-77d0" autocomplete="off" maxlength="40"></label>
       <button id="gjoin">Entrar</button>
@@ -209,11 +226,11 @@ button:disabled,select:disabled,input:disabled{opacity:.55;cursor:not-allowed}
     </div>
 
     <div class="box">
-      <h2>Ao vivo agora</h2>
+      <h2 id="live-list-title">Ao vivo agora</h2>
       <ul id="lv"></ul>
     </div>
 
-    <div class="box">
+    <div id="transmit-panel" class="box">
       <h2>Transmitir</h2>
       <div class="settings-grid primary-settings">
         <label>Resolução
@@ -338,6 +355,8 @@ button:disabled,select:disabled,input:disabled{opacity:.55;cursor:not-allowed}
 <script>
 let pipWin = null;
 const $ = id => document.getElementById(id) || (pipWin && pipWin.document.getElementById(id));
+const MOBILE_VIEWER_MODE = !!window.SARASCALE_MOBILE_VIEWER;
+if (MOBILE_VIEWER_MODE) $('live-list-title').textContent = 'Transmissões disponíveis';
 const say = (t, bad) => { $('msg').textContent = t || ''; $('msg').style.color = bad ? 'var(--bad)' : ''; };
 const tag = (t, on) => { $('tag').textContent = t; $('tag').classList.toggle('on', !!on); };
 const token = () => { const a = new Uint8Array(16); crypto.getRandomValues(a); return Array.from(a, b => b.toString(16).padStart(2, '0')).join(''); };
@@ -631,6 +650,7 @@ function constraints() {
 $('go').onclick = start; $('stop').onclick = stop;
 
 async function start() {
+  if (MOBILE_VIEWER_MODE) return say('No celular, o Sarascale está disponível somente para assistir às transmissões.', true);
   if (!grp) return say('Entre em um grupo primeiro.', true);
   diagBegin();
   if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
