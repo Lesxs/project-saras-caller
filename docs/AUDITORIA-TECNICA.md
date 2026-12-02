@@ -221,3 +221,21 @@ Para cada mudança relevante que for proposta para integração:
   - Reverter este PR restaura a interface compartilhada anterior e o cache PWA anterior, sem tocar no motor de transmissão.
 - Próximo passo:
   - Aguardar a publicação do GitHub Pages e testar no Chrome Android e no desktop. Depois, retomar o diagnóstico da conexão PC ↔ Android com relatórios `transmitter` e `viewer`.
+
+
+### 2026-12-02 — Acesso ao diagnóstico no modo espectador mobile
+- Estado: preparado para revisão em PR; teste real Android pendente.
+- Objetivo: manter o relatório de diagnóstico acessível no celular, mesmo com o painel de transmissão oculto, e permitir cancelar uma tentativa de entrada que ainda não recebeu mídia.
+- Evidência: o botão `diagcopy` estava dentro de `#transmit-panel`, que é ocultado integralmente no modo mobile. Além disso, `#stage` (e o botão Sair) só aparecia após o recebimento da mídia; portanto, se a conexão falhasse antes disso, o espectador não tinha um controle visível para encerrar a tentativa e finalizar o relatório.
+- Arquivos alterados: `index.html` e esta auditoria.
+- Mudanças:
+  - Movido o botão de cópia do relatório para fora de `#transmit-panel`, preservando o comportamento de desktop e permitindo sua exibição no mobile após o término da sessão.
+  - Criado um painel de estado da conexão com botão **Cancelar entrada**, visível enquanto o espectador aguarda a conexão/mídia.
+  - Ao cancelar, a função existente `leave()` encerra a tentativa e finaliza o relatório de contexto `directory`; o botão de cópia aparece em seguida.
+  - Se o PeerJS informar `peer-unavailable`, a tentativa também é encerrada e o relatório é finalizado, em vez de deixar o espectador preso sem controle.
+  - Nenhuma alteração em PeerJS, ntfy, WebRTC, ICE, captura, encoder, bitrate ou adaptação de qualidade.
+- Validação automática: scripts inline compilados com `new Function()`; IDs HTML verificados sem duplicatas.
+- Teste real: pendente em Chrome Android e desktop.
+- Limitações: a mudança torna o relatório acessível e registra melhor o encerramento da tentativa; não corrige, por si só, a falha de conexão. A causa será determinada pelo relatório do celular comparado ao relatório do transmissor.
+- Reversão: reverter este PR restaura a posição anterior do botão e remove o controle de cancelamento.
+- Próximo passo: integrar após revisão; reproduzir a falha no Android, cancelar a tentativa e enviar o relatório do celular junto com o relatório correspondente do PC.
