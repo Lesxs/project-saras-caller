@@ -1116,16 +1116,6 @@ async function stats() {
           freezes: remote.freezes || 0
         } : null
       });
-      let why = 'Sem limitação reportada';
-      if (lim === 'cpu') why = 'Limite de CPU/encoder';
-      else if (lim === 'bandwidth') why = 'Limite de banda';
-      else if (src && capF > 0 && capF < (+$('fps').value || 60) * 0.9) why = 'Captura abaixo da meta';
-      else if (encF > 0 && capF > 0 && encF < capF * 0.88) why = 'Codificação abaixo da captura';
-      else if (remote.lossRate > 0.08 || remote.rtt > 700 || remote.jitter > 0.08) why = 'Rede instável: perda, latência ou jitter elevados';
-      else if (remote.lossRate > 0.035 || remote.dropRate > 0.12 || remote.rtt > 450 || remote.jitter > 0.035) why = 'Qualidade de rede oscilando';
-      const bgp = document.visibilityState !== 'visible';
-      const localText = `Captura ${Math.round(capF)} fps · codificação ${Math.round(encF)} fps · envio ${Math.round(sntF)} fps · ${encMs.toFixed(1)} ms/quadro`;
-      const netText = `${kbps} kbps enviados${avail ? ` · banda estimada ${avail} kbps` : ''}${rtt ? ` · RTT ${rtt} ms` : ''} · limite ${lim}`;
       // Métricas completas seguem para o relatório; a interface exibe somente o FPS enviado.
     } catch (e) {
       // Falhas de leitura permanecem registradas no diagnóstico da sessão.
