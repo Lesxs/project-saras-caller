@@ -1412,7 +1412,17 @@ function connectViewer(id, nick, isPublic = false) {
       if (peer === vp && !viewerLeaving) scheduleViewerReconnect('O canal de controle apresentou um erro.');
     });
     conn.on('data', d => {
-      if (d.t === 'ok') { say('Acesso liberado. Carregando a transmissão…'); if (vconn && vconn.open) vconn.send({ t: 'q', auto: true }); }
+      if (d.t === 'ok') {
+        say('Acesso liberado. Carregando a transmissão…');
+        clearTimeout(viewerConnectTimer);
+        viewerConnectTimer = setTimeout(() => {
+          if (peer === vp && !viewerLeaving && !vcall) {
+            diagEvent('VIEWER_MEDIA_STREAM_TIMEOUT', { timeoutMs: 18000 });
+            scheduleViewerReconnect('A negociação do vídeo não terminou a tempo.');
+          }
+        }, 18000);
+        if (vconn && vconn.open) vconn.send({ t: 'q', auto: true });
+      }
       if (d.t === 'capture' && d.state === 'paused') { showVideoWait('A captura da tela foi temporariamente interrompida. Aguardando o transmissor retomar…'); say('Aguardando a captura da tela voltar…'); }
       if (d.t === 'capture' && d.state === 'live') { showVideoWait('A imagem está voltando…'); $('v').play().catch(() => {}); say('Captura retomada.'); }
       if (d.t === 'cam' && !d.on) hideCam();
