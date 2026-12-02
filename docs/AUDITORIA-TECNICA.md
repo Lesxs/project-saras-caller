@@ -163,3 +163,21 @@ Para cada mudança relevante que for proposta para integração:
   - Reverter o PR desta entrega restaura a interface anterior sem alterar a instrumentação da sessão adicionada no PR #2.
 - Próximo passo:
   - Revisar o PR, integrar à `main` e então realizar o teste real de transmissão com dois dispositivos.
+
+
+### 2026-12-02 — Instrumentação da descoberta de transmissões (ntfy / PeerJS)
+- Estado: implementado na branch `fix/directory-diagnostics`; validação sintática automática concluída; revisão, integração e teste real em PC/Android pendentes.
+- Evidência: relatório de sessão de 100,89 s mostrou captura 1920×1080 com trilha informando 60 FPS e PeerJS aberto, mas zero espectadores; não registrou o resultado do POST de anúncio nem o estado da assinatura SSE. Portanto, a causa da ausência da live na lista ainda não estava determinada.
+- Objetivo: distinguir falha de publicação, falha/indisponibilidade da assinatura SSE, anúncio recebido mas rejeitado por idade/formato e falha posterior de conexão PeerJS/WebRTC.
+- Arquivos alterados: `index.html` e `docs/AUDITORIA-TECNICA.md`.
+- Mudanças técnicas:
+  - O relatório registra o contexto da sessão (`transmitter` ou `directory`). Ao entrar em um grupo, o espectador inicia diagnóstico local mesmo se a lista estiver vazia; ao sair do grupo/fluxo de espectador, o relatório é finalizado e fica copiável.
+  - O transmissor registra `LIVE_ANNOUNCE_RESULT` com número da tentativa, sucesso HTTP, status e duração, sem registrar tópico, código de grupo, ID ou nome.
+  - A assinatura ntfy registra `DIRECTORY_SSE_OPEN`, mudanças relevantes de `DIRECTORY_SSE_ERROR` e `DIRECTORY_MESSAGE_RECEIVED` com tipo, visibilidade, idade, decisão de aceitação e motivo. Mensagens inválidas geram `DIRECTORY_MESSAGE_PARSE_ERROR`.
+  - O espectador registra solicitação de entrada, abertura/erro PeerJS, abertura/fechamento/erro do canal de controle, estado WebRTC, recebimento de mídia e erro de chamada. O transmissor registra conexão de controle recebida, abertura do canal, recebimento do handshake do espectador e erros do canal.
+  - Nenhum parâmetro de captura, encoder, bitrate, perfil adaptativo, PeerJS de transmissão ou transporte de mídia foi alterado.
+- Validação automática: JavaScript inline compilado com `new Function()`: OK. Revisão de escopo confirma que os eventos adicionados não incluem código de grupo, tópico, IDs de peer, nomes, IPs, SDP, ICE candidates ou credenciais.
+- Teste real: pendente. É necessário abrir o mesmo grupo no PC e Android, coletar os dois relatórios se a lista não funcionar e comparar publicação, assinatura e tentativa de entrada.
+- Limitações e riscos: EventSource pode emitir eventos de erro transitórios enquanto tenta reconectar; o log registra mudanças de estado, não cada repetição. A ausência de anúncio recebido no celular não prova, isoladamente, falha do servidor: pode indicar tópico/grupo diferente ou conectividade do dispositivo.
+- Reversão: reverter este PR remove apenas a instrumentação adicional e o relatório de descoberta; mantém a captura e o transporte WebRTC existentes.
+- Próximo passo: testar PC + Android no mesmo grupo e usar os eventos para localizar precisamente a etapa que falha.

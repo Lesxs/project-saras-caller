@@ -387,6 +387,7 @@ function diagBuildReport(active = false) {
     'O navegador não expõe de forma padronizada os tempos internos de callback de captura, conversão, readback de GPU ou fila interna do encoder; esses valores não são estimados.',
     'STATS_SCHEDULER mede o intervalo do coletor getStats, não o callback interno de captura.',
     `Início: ${s.startedAt}`,
+    `Contexto: ${s.context || 'transmitter'}`,
     'Privacidade: nomes, IDs de sala/peer, endereços e credenciais não são registrados.',
     `Linhas descartadas pelo limite de armazenamento: ${s.dropped}`,
     '--- EVENTOS E AMOSTRAS ---',
@@ -394,11 +395,11 @@ function diagBuildReport(active = false) {
   ].join('\n');
 }
 
-function diagBegin() {
-  sessionDiag = { startedAt: new Date().toISOString(), startedPerf: performance.now(), lines: [], chars: 0, dropped: 0 };
+function diagBegin(context = 'transmitter') {
+  sessionDiag = { context, startedAt: new Date().toISOString(), startedPerf: performance.now(), lines: [], chars: 0, dropped: 0 };
   $('diagtools').classList.add('hide');
   $('diagcopy').textContent = 'Copiar relatório da última transmissão';
-  $('diagstatus').textContent = 'Diagnóstico sendo coletado durante a transmissão.';
+  $('diagstatus').textContent = context === 'directory' ? 'Diagnóstico da descoberta do grupo sendo coletado.' : 'Diagnóstico sendo coletado durante a transmissão.';
   diagEvent('SESSION_START', {
     requestedResolution: Number($('res').value),
     requestedFps: Number($('fps').value),
@@ -415,12 +416,13 @@ function diagBegin() {
 function diagFinish(reason) {
   if (!sessionDiag) return;
   diagEvent('SESSION_END', { reason, durationSeconds: Number(((performance.now() - sessionDiag.startedPerf) / 1000).toFixed(2)) });
+  const context = sessionDiag.context || 'transmitter';
   lastSessionReport = diagBuildReport(true);
   sessionDiag = null;
   try { localStorage.setItem(DIAG_STORAGE_KEY, lastSessionReport); } catch (e) {}
   $('diagtools').classList.remove('hide');
-  $('diagcopy').textContent = 'Copiar relatório da última transmissão';
-  $('diagstatus').textContent = 'Relatório pronto. Use o botão para copiar e enviar para análise.';
+  $('diagcopy').textContent = context === 'directory' ? 'Copiar diagnóstico da descoberta' : 'Copiar relatório da última transmissão';
+  $('diagstatus').textContent = context === 'directory' ? 'Relatório de descoberta pronto. Copie para analisar o celular.' : 'Relatório pronto. Use o botão para copiar e enviar para análise.';
 }
 
 async function copyDiagReport() {
@@ -500,11 +502,13 @@ async function announceLive(id) {
       if (!stream || myId !== id || !topic) return;
       if (delays[attempt]) await new Promise(resolve => setTimeout(resolve, delays[attempt]));
       if (!stream || myId !== id || !topic) return;
+      const publishStarted = performance.now();
       result = await post({
         t: 'on', id,
         name: $('nick').value.trim().slice(0, 20) || 'Streamer',
         visibility: liveVisibility
       });
+      diagEvent('LIVE_ANNOUNCE_RESULT', { attempt: attempt + 1, ok: result.ok, status: result.status, durationMs: Number((performance.now() - publishStarted).toFixed(1)) });
       // Se a transmissão terminou enquanto o pedido estava em trânsito,
       // envia "off" novamente para impedir que um anúncio atrasado ressuscite a live.
       if (!stream || myId !== id || !topic) {
@@ -535,6 +539,8 @@ async function setGroup(code) {
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('tp:' + code));
   topic = 'tp' + Array.from(new Uint8Array(h), b => b.toString(16).padStart(2, '0')).join('').slice(0, 40);
   grp = code;
+  if (!sessionDiag) diagBegin('directory');
+  diagEvent('GROUP_SESSION_START', { secureContext: !!window.isSecureContext, codeLength: code.length });
   try { localStorage.setItem('grp', code); } catch (e) {}
   $('gcode').textContent = code;
   $('gin').classList.add('hide'); $('gon').classList.remove('hide'); $('app').classList.remove('hide');
@@ -547,18 +553,34 @@ function subscribe() {
   clearInterval(liveExpiryTimer);
   lives.clear(); drawLives();
   es = new EventSource(NTFY + topic + '/sse?since=12h');
+  let lastSseErrorState = -1;
+  es.onopen = () => { lastSseErrorState = -1; diagEvent('DIRECTORY_SSE_OPEN', { readyState: es.readyState }); };
+  es.onerror = () => {
+    if (es && es.readyState !== lastSseErrorState) {
+      lastSseErrorState = es.readyState;
+      diagEvent('DIRECTORY_SSE_ERROR', { readyState: es.readyState });
+    }
+  };
   es.onmessage = e => {
     try {
       const m = JSON.parse(e.data); if (m.event !== 'message') return;
       const d = JSON.parse(m.message);
       const at = Number(m.time || 0) * 1000;
+      const ageSeconds = at ? Math.max(0, Math.round((Date.now() - at) / 1000)) : null;
+      let accepted = false, reason = 'unsupported_message';
       // O histórico do ntfy pode conter anúncios de lives encerradas sem evento "off".
       if (d.t === 'on' && d.id !== myId) {
-        if (!at || Date.now() - at > 80000) return;
-        lives.set(d.id, { name: String(d.name || 'Live').slice(0, 20), visibility: d.visibility === 'public' ? 'public' : 'private', at });
-      } else if (d.t === 'off') lives.delete(d.id);
+        if (!at) reason = 'missing_timestamp';
+        else if (ageSeconds > 80) reason = 'stale_announcement';
+        else {
+          lives.set(d.id, { name: String(d.name || 'Live').slice(0, 20), visibility: d.visibility === 'public' ? 'public' : 'private', at });
+          accepted = true; reason = 'live_added';
+        }
+      } else if (d.t === 'on') reason = 'own_announcement_ignored';
+      else if (d.t === 'off') { lives.delete(d.id); accepted = true; reason = 'live_removed'; }
+      diagEvent('DIRECTORY_MESSAGE_RECEIVED', { messageType: String(d.t || 'unknown').slice(0, 16), visibility: d.visibility === 'public' ? 'public' : d.visibility === 'private' ? 'private' : 'unspecified', ageSeconds, accepted, reason });
       drawLives();
-    } catch (x) {}
+    } catch (x) { diagEvent('DIRECTORY_MESSAGE_PARSE_ERROR', { type: 'invalid_json' }); }
   };
   liveExpiryTimer = setInterval(() => {
     let changed = false;
@@ -580,6 +602,7 @@ function drawLives() {
 function leaveGroup() {
   if (stream) stop();
   leave();
+  if (sessionDiag && sessionDiag.context === 'directory') diagFinish('left_group');
   if (es) es.close();
   clearInterval(liveExpiryTimer); liveExpiryTimer = null;
   grp = topic = null; try { localStorage.removeItem('grp'); } catch (e) {}
@@ -683,7 +706,11 @@ async function start() {
     diagEvent('SIGNALING_READY', { peerConnectionState: hp && hp.disconnected ? 'disconnected' : 'open' });
   });
   hp.on('connection', conn => {
+    diagEvent('VIEWER_CONTROL_INCOMING', {});
+    conn.on('open', () => diagEvent('VIEWER_CONTROL_CHANNEL_OPEN', {}));
+    conn.on('error', e => diagEvent('VIEWER_CONTROL_CHANNEL_ERROR', { type: e && e.type ? e.type : 'unknown' }));
     conn.on('data', d => {
+      if (d && d.t === 'hi') diagEvent('VIEWER_HELLO_RECEIVED', {});
       if (d && viewers.has(conn.peer)) {
         const v = viewers.get(conn.peer);
         if (d.t === 'q') {
@@ -1281,6 +1308,7 @@ $('v').addEventListener('waiting', () => showVideoWait('A imagem está carregand
 $('v').addEventListener('stalled', () => showVideoWait('Aguardando a imagem voltar…'));
 $('v').addEventListener('click', () => { $('v').play().then(hideVideoWait).catch(() => say('Toque novamente no vídeo para iniciar a reprodução.', true)); });
 function join(id, isPublic = false) {
+  diagEvent('VIEWER_JOIN_REQUEST', { visibility: isPublic ? 'public' : 'private' });
   clearTimeout(viewerConnectTimer); viewerConnectTimer = null;
   viewerTargetId = id; viewerNick = $('nick').value.trim(); viewerRequestedPublic = !!isPublic; viewerRetry = 0; viewerLeaving = false;
   clearTimeout(viewerReconnectTimer);
@@ -1317,8 +1345,10 @@ function connectViewer(id, nick, isPublic = false) {
   }, 18000);
   peer.on('open', () => {
     if (peer !== vp || viewerLeaving) return;
+    diagEvent('VIEWER_PEER_OPEN', {});
     const conn = vconn = peer.connect(id, { reliable: true });
-    conn.on('open', () => { if (conn !== vconn) return; conn.send({ t: 'hi', nick }); say(isPublic ? 'Conectando à live pública…' : 'Aguardando o streamer aprovar…'); });
+    conn.on('open', () => { if (conn !== vconn) return; diagEvent('VIEWER_CONTROL_OPEN', {}); conn.send({ t: 'hi', nick }); say(isPublic ? 'Conectando à live pública…' : 'Aguardando o streamer aprovar…'); });
+    conn.on('error', e => diagEvent('VIEWER_CONTROL_ERROR', { type: e && e.type ? e.type : 'unknown' }));
     conn.on('data', d => {
       if (d.t === 'ok') { say('Acesso liberado. Carregando a transmissão…'); if (vconn && vconn.open) vconn.send({ t: 'q', auto: true }); }
       if (d.t === 'capture' && d.state === 'paused') { showVideoWait('A captura da tela foi temporariamente interrompida. Aguardando o transmissor retomar…'); say('Aguardando a captura da tela voltar…'); }
@@ -1329,7 +1359,7 @@ function connectViewer(id, nick, isPublic = false) {
       if (d.t === 'full') { say('A sala está cheia.', true); leave(); }
       if (d.t === 'reconnect') scheduleViewerReconnect('A conexão de vídeo precisa ser restabelecida.');
     });
-    conn.on('close', () => { if (peer === vp && !viewerLeaving) scheduleViewerReconnect('A conexão de controle caiu.'); });
+    conn.on('close', () => { diagEvent('VIEWER_CONTROL_CLOSED', {}); if (peer === vp && !viewerLeaving) scheduleViewerReconnect('A conexão de controle caiu.'); });
   });
   peer.on('call', call => {
     if (peer !== vp || viewerLeaving) { call.close(); return; }
@@ -1337,6 +1367,7 @@ function connectViewer(id, nick, isPublic = false) {
     if (call.peerConnection) call.peerConnection.addEventListener('connectionstatechange', () => {
       if (peer !== vp || viewerLeaving) return;
       const state = call.peerConnection.connectionState;
+      diagEvent('VIEWER_WEBRTC_STATE', { state });
       if (state === 'connected') { clearTimeout(viewerIceTimer); viewerIceTimer = null; }
       else if (state === 'failed') scheduleViewerReconnect('A rota de vídeo falhou.');
       else if (state === 'disconnected' && !viewerIceTimer) {
@@ -1357,6 +1388,7 @@ function connectViewer(id, nick, isPublic = false) {
       const v = $('v'); v.srcObject = s; $('stage').classList.remove('hide');
       showVideoWait('Conexão estabelecida. Aguardando os primeiros quadros…');
       tag('Conectado', 1);
+      diagEvent('VIEWER_MEDIA_STREAM_RECEIVED', { videoTracks: s.getVideoTracks().length, audioTracks: s.getAudioTracks().length });
       vcall = call; vprev = null; vreportAt = 0; vfreezePending = 0; watchViewerTracks(s); clearInterval(vtimer); vtimer = setInterval(vstats, 2000);
       v.play().then(() => { say(''); }).catch(() => {
         v.muted = true;
@@ -1364,12 +1396,14 @@ function connectViewer(id, nick, isPublic = false) {
       });
     });
     call.on('close', () => { if (peer === vp && !viewerLeaving) scheduleViewerReconnect('A transmissão foi interrompida.'); });
-    call.on('error', () => { if (peer === vp && !viewerLeaving) scheduleViewerReconnect('Ocorreu uma falha no vídeo.'); });
+    call.on('error', e => { diagEvent('VIEWER_CALL_ERROR', { type: e && e.type ? e.type : 'unknown' }); if (peer === vp && !viewerLeaving) scheduleViewerReconnect('Ocorreu uma falha no vídeo.'); });
   });
   peer.on('disconnected', () => {
+    diagEvent('VIEWER_PEER_DISCONNECTED', {});
     if (peer === vp && !viewerLeaving) scheduleViewerReconnect('A conexão com o servidor de sinalização caiu.');
   });
   peer.on('error', e => {
+    diagEvent('VIEWER_PEER_ERROR', { type: e && e.type ? e.type : 'unknown' });
     if (peer !== vp || viewerLeaving) return;
     if (e.type === 'peer-unavailable') { lives.delete(id); drawLives(); say('Essa live já acabou.', true); viewerTargetId = null; return; }
     scheduleViewerReconnect('Falha de conexão: ' + e.type + '.');
@@ -1418,6 +1452,7 @@ function leave() {
   $('stage').classList.add('hide');
   if (document.fullscreenElement) document.exitFullscreen();
   tag(stream ? 'Ao vivo' : 'Offline', !!stream);
+  if (sessionDiag && sessionDiag.context === 'directory') diagFinish('viewer_left');
 }
 $('leave').onclick = () => { leave(); say(''); };
 $('camb').onclick = () => { const hid = $('cv').classList.toggle('hide'); $('camb').textContent = hid ? 'Mostrar câmera' : 'Ocultar câmera'; };
