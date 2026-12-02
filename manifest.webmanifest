@@ -1,7 +1,7 @@
 {
   "name": "Project S.A.R.A.S Caller",
   "short_name": "S.A.R.A.S Caller",
-  "description": "Transmita a tela e o áudio para os amigos por link privado.",
+  "description": "Transmita pelo computador e assista às lives pelo celular ou navegador.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
