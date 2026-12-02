@@ -135,3 +135,31 @@ Para cada mudança relevante que for proposta para integração:
 - Arquivo alterado: `index.html`.
 - Resultado: relatório técnico limitado e copiável com métricas WebRTC de transmissor/espectador, eventos e limites explícitos do navegador.
 - Não houve otimização de FPS/encoder nesta entrega.
+
+
+### 2026-12-02 — Interface minimalista do transmissor e indicador de FPS
+- Estado: implementado na branch `ui/minimal-live-fps`; validação sintática automática concluída; revisão e teste real de transmissão pendentes.
+- Objetivo: reduzir a poluição visual para que o transmissor veja somente o estado ao vivo e o FPS efetivamente enviado, mantendo a telemetria detalhada disponível no relatório técnico.
+- Arquivos alterados:
+  - `index.html`
+  - `docs/AUDITORIA-TECNICA.md`
+- Mudanças técnicas:
+  - Adicionado indicador discreto sobre a prévia local: `AO VIVO · N FPS`.
+  - O número usa a taxa de quadros enviados (`framesSent`) medida por deltas sucessivos de `getStats()`, agregada pela média dos espectadores com amostras válidas.
+  - Enquanto ainda não há espectador/amostra, a interface informa `aguardando espectador` ou `medindo FPS`; não inventa um valor.
+  - Codec, encoder, métricas detalhadas e diagnóstico por espectador deixam de aparecer na interface normal. O painel de diagnóstico e os textos de identificação técnica ficam ocultos, mas a coleta/eventos para o relatório permanecem.
+  - O botão de copiar relatório fica oculto durante a transmissão e reaparece ao encerrar, quando o relatório está pronto. Um relatório anterior salvo continua disponível fora de uma sessão.
+  - A alteração é de apresentação; não muda constraints de captura, seleção de codec, bitrate, perfil adaptativo, PeerJS, WebRTC ou transporte.
+- Validação automática:
+  - JavaScript inline compilado com `new Function()`: OK.
+  - Verificados os elementos do indicador, ocultação da telemetria, visibilidade do botão de relatório após finalizar e uso de `framesSent`: OK.
+- Teste real:
+  - Ainda não executado. É necessário conferir o valor exibido com um espectador conectado e validar em desktop/mobile.
+- Limitações e riscos:
+  - O FPS exibido é FPS enviado pelo navegador, calculado em janelas sucessivas de estatísticas (atualização aproximada a cada 2 segundos); não é uma medição de FPS exibido no dispositivo espectador.
+  - Sem espectador conectado não existe amostra de envio por peer, portanto o indicador mostra estado de espera.
+  - O selo é uma sobreposição da interface local sobre a prévia; não é desenhado dentro do fluxo de vídeo transmitido.
+- Reversão:
+  - Reverter o PR desta entrega restaura a interface anterior sem alterar a instrumentação da sessão adicionada no PR #2.
+- Próximo passo:
+  - Revisar o PR, integrar à `main` e então realizar o teste real de transmissão com dois dispositivos.
