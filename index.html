@@ -108,6 +108,12 @@ main{max-width:920px;gap:16px}
 #diagtools{align-items:center;justify-content:flex-start}
 #diagstatus{min-width:0;overflow-wrap:anywhere}
 #hw:empty,#camres:empty,#stats:empty{display:none}
+/* Telemetria detalhada permanece no relatório, não na interface normal. */
+#hw,#camres,.diagnostics-panel{display:none!important}
+#preview-wrap{position:relative;width:100%;max-width:min(100%,560px);align-self:start}
+#preview-wrap #pv{display:block;width:100%;max-width:100%}
+#stream-fps{position:absolute;top:12px;left:12px;z-index:3;padding:7px 11px;border:1px solid rgba(255,255,255,.18);border-radius:999px;background:rgba(8,12,22,.78);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:#fff;font-size:12px;font-weight:700;letter-spacing:.02em;box-shadow:0 3px 12px rgba(0,0,0,.25);pointer-events:none}
+#stream-fps::before{content:"";display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:#23a55a;box-shadow:0 0 8px rgba(35,165,90,.8);vertical-align:1px}
 #pv{max-width:min(100%,560px);aspect-ratio:16/9;object-fit:contain;align-self:start}
 #pcv{max-width:220px;aspect-ratio:16/9;object-fit:cover}
 .live-lists{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
@@ -271,7 +277,7 @@ button:disabled,select:disabled,input:disabled{opacity:.55;cursor:not-allowed}
 
       <div id="live" class="hide" style="display:grid;gap:12px">
         <div class="action-row live-actions"><button id="pvb" class="sec">Esconder prévia</button><button id="altest" class="sec">Testar alerta</button><span class="mut">Compartilhar só a janela do jogo evita que a prévia apareça repetida na captura da tela inteira.</span></div>
-        <video id="pv" muted autoplay playsinline></video>
+        <div id="preview-wrap"><video id="pv" muted autoplay playsinline></video><span id="stream-fps" role="status" aria-live="polite">AO VIVO · aguardando espectador</span></div>
         <video id="pcv" class="hide" muted autoplay playsinline></video>
         <p id="camres" class="mut"></p>
         <details class="settings-disclosure diagnostics-panel">
@@ -390,8 +396,8 @@ function diagBuildReport(active = false) {
 
 function diagBegin() {
   sessionDiag = { startedAt: new Date().toISOString(), startedPerf: performance.now(), lines: [], chars: 0, dropped: 0 };
-  $('diagtools').classList.remove('hide');
-  $('diagcopy').textContent = 'Copiar diagnóstico atual';
+  $('diagtools').classList.add('hide');
+  $('diagcopy').textContent = 'Copiar relatório da última transmissão';
   $('diagstatus').textContent = 'Diagnóstico sendo coletado durante a transmissão.';
   diagEvent('SESSION_START', {
     requestedResolution: Number($('res').value),
@@ -1051,12 +1057,10 @@ async function stats() {
   const statsStarted = performance.now();
   if (!viewers.size) {
     diagEvent('SENDER_SAMPLE', { viewers: 0, state: 'waiting_for_viewer' });
-    $('stats').textContent = `Captura da fonte: ${captureInfo}\nAguardando espectadores…`;
-    $('vdiag').replaceChildren();
-    const li = document.createElement('li'); li.textContent = 'Aguardando dados da transmissão…'; $('vdiag').appendChild(li);
+    $('stream-fps').textContent = 'AO VIVO · aguardando espectador';
     senderStatsPrev.clear(); return;
   }
-  const summary = [], details = [];
+  const outgoingFpsSamples = [];
   let viewerNumber = 0;
   for (const [id, v] of viewers) {
     viewerNumber++;
@@ -1080,6 +1084,7 @@ async function stats() {
         kbps = Math.round((now.b - prev.b) * 8 / (now.t - prev.t));
       }
       senderStatsPrev.set(id, now);
+      if (prev) outgoingFpsSamples.push(sntF);
       const lim = o.qualityLimitationReason || 'none';
       const avail = cp && cp.availableOutgoingBitrate ? Math.round(cp.availableOutgoingBitrate / 1000) : 0;
       const rtt = cp && cp.currentRoundTripTime ? Math.round(cp.currentRoundTripTime * 1000) : 0;
@@ -1121,24 +1126,18 @@ async function stats() {
       const bgp = document.visibilityState !== 'visible';
       const localText = `Captura ${Math.round(capF)} fps · codificação ${Math.round(encF)} fps · envio ${Math.round(sntF)} fps · ${encMs.toFixed(1)} ms/quadro`;
       const netText = `${kbps} kbps enviados${avail ? ` · banda estimada ${avail} kbps` : ''}${rtt ? ` · RTT ${rtt} ms` : ''} · limite ${lim}`;
-      summary.push(`${v.nick}: ${localText}\n${cod} · ${o.encoderImplementation || 'encoder não identificado'}${o.powerEfficientEncoder === true ? ' (GPU eficiente reportada)' : o.powerEfficientEncoder === false ? ' (GPU eficiente não reportada)' : ' (aceleração não informada)'} · ${netText}`);
-      const remoteText = remote.recF !== undefined ? `Recebido ${Math.round(remote.recF)} fps · decodificado ${Math.round(remote.decF || 0)} fps${Number.isFinite(remote.displayF) ? ' · exibido ' + Math.round(remote.displayF) + ' fps' : ''} · perda ${(100 * (remote.lossRate || 0)).toFixed(1)}% · descarte ${(100 * (remote.dropRate || 0)).toFixed(1)}% · jitter ${Math.round((remote.jitter || 0) * 1000)} ms · RTT ${Math.round(remote.rtt || 0)} ms · congelamentos ${remote.freezes || 0}` : 'Aguardando métricas do espectador…';
-      details.push({ nick: v.nick, localText, remoteText, why, bgp, drop });
+      // Métricas completas seguem para o relatório; a interface exibe somente o FPS enviado.
     } catch (e) {
-      details.push({ nick: v.nick, localText: 'Não foi possível ler as métricas locais.', remoteText: '', why: 'Verifique a conexão', bgp: false, drop: 0 });
+      // Falhas de leitura permanecem registradas no diagnóstico da sessão.
     }
   }
-  $('stats').textContent = `Captura da fonte: ${captureInfo}\n\n` + summary.join('\n\n');
-  const ul = $('vdiag'); ul.replaceChildren();
+  if (outgoingFpsSamples.length) {
+    const avgSentFps = outgoingFpsSamples.reduce((sum, value) => sum + value, 0) / outgoingFpsSamples.length;
+    $('stream-fps').textContent = `AO VIVO · ${Math.round(avgSentFps)} FPS`;
+  } else {
+    $('stream-fps').textContent = 'AO VIVO · medindo FPS';
+  }
   diagEvent('SENDER_STATS_COMPLETE', { durationMs: Number((performance.now() - statsStarted).toFixed(1)), viewers: viewers.size });
-  details.forEach(d => {
-    const li = document.createElement('li'); li.style.display = 'grid'; li.style.alignItems = 'start';
-    const title = document.createElement('b'); title.textContent = d.nick;
-    const local = document.createElement('span'); local.textContent = d.localText;
-    const remote = document.createElement('span'); remote.textContent = d.remoteText;
-    const reason = document.createElement('span'); reason.className = 'mut'; reason.textContent = `Diagnóstico: ${d.why}${d.bgp ? ' · mantenha a página visível durante a transmissão' : ''}`;
-    li.replaceChildren(title, local, remote, reason); ul.appendChild(li);
-  });
 }
 
 async function vstats() {
@@ -1266,6 +1265,7 @@ function stop() {
   if (stream) stream.getTracks().forEach(t => t.stop());
   if (hp) hp.destroy();
   stream = hp = null; fh = []; senderStatsPrev.clear(); pend.clear(); viewers.clear(); draw();
+  $('stream-fps').textContent = 'TRANSMISSÃO ENCERRADA';
   $('live').classList.add('hide'); $('stop').classList.add('hide'); $('go').classList.remove('hide');
   $('asrc').disabled = false; $('cdc').disabled = false; $('visibility').disabled = false;
   say('Transmissão encerrada.'); tag('Offline');
