@@ -239,3 +239,21 @@ Para cada mudança relevante que for proposta para integração:
 - Limitações: a mudança torna o relatório acessível e registra melhor o encerramento da tentativa; não corrige, por si só, a falha de conexão. A causa será determinada pelo relatório do celular comparado ao relatório do transmissor.
 - Reversão: reverter este PR restaura a posição anterior do botão e remove o controle de cancelamento.
 - Próximo passo: integrar após revisão; reproduzir a falha no Android, cancelar a tentativa e enviar o relatório do celular junto com o relatório correspondente do PC.
+
+
+### 2026-12-02 — Timeouts do espectador e preservação de diagnóstico parcial
+- Estado: implementado em branch; validação sintática concluída; revisão e teste real PC/Android pendentes.
+- Evidência: o timeout de 18 segundos existia apenas para lives públicas; em tentativas privadas, PeerJS/canal de controle podiam permanecer pendentes. Ao esgotar cinco reconexões, o código apenas mostrava uma mensagem e não finalizava o diagnóstico. O relatório só era persistido em `diagFinish()`, então uma sessão interrompida antes disso podia perder eventos ainda em memória.
+- Branch: `fix/viewer-timeouts-and-diagnostic-checkpoints`.
+- Arquivo alterado: `index.html`.
+- Mudanças:
+  - Adicionado timeout de 18 segundos para abertura do PeerJS e do canal de controle, também em tentativas privadas. Após a aprovação, a negociação da mídia também tem timeout; em live pública, acompanha a espera pelo início do vídeo.
+  - Ao esgotar cinco tentativas, registra `VIEWER_RETRY_EXHAUSTED`, encerra a tentativa e finaliza o relatório.
+  - O relatório parcial é salvo nos eventos críticos, no máximo a cada cinco segundos durante atividade e no evento `pagehide`.
+  - Erros do canal de controle passam a acionar a rotina de reconexão, preservando o evento técnico.
+- Escopo preservado: nenhuma alteração em PeerJS, ntfy, WebRTC/ICE, STUN/TURN, captura, encoder, codec, bitrate ou qualidade de vídeo.
+- Validação automática: os dois scripts inline foram compilados com `new Function()`: OK.
+- Teste real: pendente em Chrome Android com live privada e pública, correlacionando relatório do espectador e do transmissor.
+- Limitação: os ajustes tornam falhas observáveis e evitam espera indefinida nas etapas iniciais; não comprovam nem corrigem a causa raiz da falha PC ↔ Android.
+- Reversão: reverter o commit desta branch remove os timeouts e checkpoints sem alterar o motor de mídia.
+- Próximo passo: abrir PR para revisão e realizar teste real com os dois relatórios.
