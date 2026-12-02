@@ -247,7 +247,7 @@ Para cada mudança relevante que for proposta para integração:
 - Branch: `fix/viewer-timeouts-and-diagnostic-checkpoints`.
 - Arquivo alterado: `index.html`.
 - Mudanças:
-  - Adicionado timeout de 18 segundos para abertura do PeerJS e do canal de controle, também em tentativas privadas. O timeout é cancelado quando o canal abre; em live pública, acompanha a espera pelo início do vídeo.
+  - Adicionado timeout de 18 segundos para abertura do PeerJS e do canal de controle, também em tentativas privadas. Após a aprovação, a negociação da mídia também tem timeout; em live pública, acompanha a espera pelo início do vídeo.
   - Ao esgotar cinco tentativas, registra `VIEWER_RETRY_EXHAUSTED`, encerra a tentativa e finaliza o relatório.
   - O relatório parcial é salvo nos eventos críticos, no máximo a cada cinco segundos durante atividade e no evento `pagehide`.
   - Erros do canal de controle passam a acionar a rotina de reconexão, preservando o evento técnico.
