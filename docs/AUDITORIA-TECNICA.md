@@ -1,0 +1,137 @@
+# Auditoria técnica — Sarascale (project-saras-caller)
+
+> Documento vivo de continuidade. Atualizar este arquivo em toda alteração relevante integrada à `main`.
+> Última revisão: 2026-12-02.
+
+## 1. Escopo e identidade
+
+- Repositório: [Lesxs/project-saras-caller](https://github.com/Lesxs/project-saras-caller)
+- Produto: Sarascale, aplicação web/PWA para transmissão de tela/áudio por WebRTC.
+- Branch de produção: `main`.
+- Este documento cobre somente este repositório. Não confundir com S.A.R.A.S. Desktop ou outros projetos.
+- Arquitetura observada: aplicação estática centrada em `index.html`, com `manifest.webmanifest` e `sw.js`; sinalização/descoberta usa PeerJS e tópicos ntfy.sh; mídia é transportada por WebRTC.
+- Como aplicação web, depende das APIs e decisões internas do navegador. Não presumir acesso direto ao Windows Graphics Capture, Media Foundation, filas internas do encoder ou temporização de callbacks internos.
+
+## 2. Estado atual confirmado na main
+
+Último commit de produto auditado nesta revisão:
+- `8d9a0ca58dc4e09eb649b5810b7e836eaaef98f9` — **Add bounded transmission session diagnostics**.
+- PR #2: https://github.com/Lesxs/project-saras-caller/pull/2
+- Integrado em 2026-12-02 por squash.
+- Arquivo de produto alterado pelo PR: somente `index.html` (187 adições, 14 remoções).
+
+### 2.1 Funcionalidades preexistentes preservadas
+
+A aplicação já possui fluxo de transmissão e espectador baseado em WebRTC/PeerJS, descoberta/sinalização via ntfy.sh, seleção de parâmetros de transmissão, estatísticas WebRTC e adaptação de perfil por espectador. O PR #2 acrescentou instrumentação ao fluxo existente; não substituiu o transporte nem implementou um novo encoder.
+
+### 2.2 Implementado no PR #2 — diagnóstico por sessão
+
+- Abre um registro técnico quando uma transmissão começa.
+- Registra tempo relativo baseado em `performance.now()` e horário de início.
+- Limita o histórico a 1.800 linhas e aproximadamente 180 KB de caracteres; descarta linhas antigas ao exceder o limite.
+- Persiste localmente apenas o relatório mais recente em `localStorage` (`tp_diag_last_v1`), para consulta após parar/recarregar.
+- Disponibiliza botão de cópia durante a transmissão e para o último relatório após encerrá-la.
+- Usa Clipboard API com fallback de cópia via `document.execCommand('copy')`.
+- Finaliza o relatório ao parar, cancelar a captura ou sair/recarregar a página.
+
+### 2.3 Eventos registrados
+
+- Sessão e captura: início, captura pronta, mute/unmute, faixa encerrada e cancelamento.
+- Configurações: resolução, FPS reportado, bitrate, prioridade, preferência de codec, visibilidade, áudio e user-agent técnico.
+- Sinalização e conexões: sinalização pronta/aberta/desconectada/erro, espectador aceito, encerramento/erro de chamada, encerramento do canal de controle e estado da conexão WebRTC.
+- Adaptação: mudança de perfil para baixo/cima e alterações de configuração.
+- Execução: visibilidade da página, intervalo/atraso do agendador de estatísticas e duração da coleta de estatísticas.
+
+### 2.4 Métricas incluídas quando o navegador as disponibiliza
+
+- Origem de mídia: FPS da fonte reportado via WebRTC.
+- Transmissor: FPS codificado/enviado, tempo médio de codificação por quadro, bitrate, bitrate de saída disponível, RTT, motivo de limitação de qualidade, estimativa de quadros não codificados, implementação do encoder e codec.
+- Espectador: FPS recebido, decodificado e, quando suportado, exibido; quadros descartados na apresentação; perda, jitter, RTT e congelamentos.
+- A métrica de apresentação usa `getVideoPlaybackQuality()` quando disponível e é enviada junto às estatísticas remotas.
+
+### 2.5 Privacidade e limites
+
+- O relatório não registra nomes de participantes, IDs de peer/sala, IPs, SDP, ICE candidates, tokens ou credenciais.
+- O user-agent é registrado como informação técnica do navegador.
+- A plataforma web não expõe de forma padronizada tempos internos de callback de captura, conversão, GPU readback nem profundidade da fila interna do encoder. Esses campos não são inventados.
+- `STATS_SCHEDULER` mede o agendamento de `getStats()`; não representa o callback interno de captura.
+- FPS da fonte depende de existir PeerConnection/sender para um espectador; sem espectador, o relatório indica espera em vez de fabricar uma medição.
+- `getVideoPlaybackQuality()` pode não existir em todos os navegadores.
+
+### 2.6 Validação realizada e pendente
+
+Realizado:
+- Sintaxe do JavaScript inline compilada/verificada com sucesso.
+- Revisão do diff confirmou que o PR #2 alterou somente `index.html`.
+- PR #2 foi integrado à `main`.
+
+Pendente:
+- Teste real de transmissão com um segundo dispositivo como espectador.
+- Teste durante gameplay por alguns minutos, observando estabilidade e possíveis quedas.
+- Coleta e análise do relatório real antes de propor otimizações de FPS.
+
+**Importante:** a integração do diagnóstico não comprova melhoria de FPS nem estabilidade real em rede. Nenhuma otimização de encoder/qualidade foi implementada pelo PR #2.
+
+## 3. CI / GitHub Actions — situação verificada em 2026-12-02
+
+- O commit `8d9a0ca` teve uma execução `pages build and deployment` concluída com sucesso em 2026-12-02.
+- Isso comprova a execução/publicação do GitHub Pages, não uma validação completa de código.
+- O workflow `S.A.R.A.S - Validate and Build` aparece no histórico em execuções de uma branch de trabalho, mas não foi confirmado como workflow ativo na `main` nesta auditoria.
+- A PR #1, que propõe `.github/workflows/ci.yml`, permanece aberta como draft e **não está integrada à main**. Portanto, não tratar sua pipeline como ativa na produção.
+- Próxima melhoria de engenharia recomendada: configurar e validar CI na `main` para sintaxe, testes automatizados, build e verificação dos artefatos, sem confundir isso com teste real de transmissão.
+
+## 4. Propostas ainda não integradas
+
+### PR #1 — draft, não faz parte da main
+
+- PR: https://github.com/Lesxs/project-saras-caller/pull/1
+- Estado consultado: aberta, draft, não merged.
+- Propõe workflow de validação/build, política adaptativa separada, autoteste local WebRTC, ajustes de interface/diretório e alterações de cache PWA.
+- Esses itens são propostas daquela branch. Não afirmar que estão em produção nem depender deles até revisão, validação e merge explícitos.
+- Antes de reaproveitar qualquer parte, comparar a branch com a `main` atual e verificar compatibilidade com as mudanças posteriores.
+
+## 5. Próximas etapas técnicas
+
+1. Executar teste real com transmissor e espectador em dispositivos distintos e coletar o relatório da sessão.
+2. Analisar separadamente captura/origem, codificação, envio, rede, recepção, decodificação e apresentação.
+3. Identificar gargalo sustentado com evidências e intervalos de tempo; não concluir por um único FPS médio.
+4. Implementar uma alteração pequena e direcionada por vez, preservando qualidade visual e estabilidade.
+5. Repetir o mesmo cenário de teste e comparar antes/depois.
+6. Configurar CI confiável na `main` e documentar seus resultados. CI não substitui teste real em dispositivos/redes.
+
+## 6. Regras obrigatórias para futuras alterações grandes
+
+Para cada mudança relevante que for proposta para integração:
+
+1. Trabalhar em branch própria e abrir PR para revisão, sempre que possível.
+2. Atualizar este documento no mesmo PR da alteração de produto.
+3. Registrar: data, objetivo, motivo/evidência, arquivos e módulos alterados, comportamento anterior/novo, commit/PR, validações executadas e seus resultados, testes reais pendentes, limitações, riscos e plano de reversão.
+4. Distinguir explicitamente **implementado**, **validado automaticamente**, **testado em uso real**, **pendente** e **apenas planejado**.
+5. Não declarar sucesso de performance sem medição comparável.
+6. Após merge, registrar o SHA final da `main` e confirmar que a auditoria também foi integrada.
+7. Não apagar o histórico anterior: acrescentar uma nova entrada datada e corrigir informações antigas somente quando houver evidência.
+
+## 7. Modelo de registro para cada entrega futura
+
+```md
+### AAAA-MM-DD — Título da alteração
+- Estado: planejado / implementado / integrado / validado / pendente
+- Evidência e objetivo:
+- PR e commit:
+- Arquivos alterados:
+- Mudanças técnicas:
+- Validação automática:
+- Teste real:
+- Limitações e riscos:
+- Reversão:
+- Próximo passo:
+```
+
+## 8. Histórico de entregas
+
+### 2026-12-02 — Diagnóstico técnico por sessão
+- Estado: integrado; sintaxe validada; teste real pendente.
+- PR #2 / merge commit `8d9a0ca58dc4e09eb649b5810b7e836eaaef98f9`.
+- Arquivo alterado: `index.html`.
+- Resultado: relatório técnico limitado e copiável com métricas WebRTC de transmissor/espectador, eventos e limites explícitos do navegador.
+- Não houve otimização de FPS/encoder nesta entrega.
