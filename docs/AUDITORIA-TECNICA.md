@@ -241,6 +241,24 @@ Para cada mudança relevante que for proposta para integração:
 - Próximo passo: integrar após revisão; reproduzir a falha no Android, cancelar a tentativa e enviar o relatório do celular junto com o relatório correspondente do PC.
 
 
+### 2026-12-02 — Diagnóstico da conexão ICE / DataChannel (PC ↔ Android)
+- Estado: implementado na branch `feat/webrtc-ice-datachannel-diagnostics`; validação sintática executada antes do PR; teste real PC/Android pendente.
+- Evidência: relatórios anteriores registraram eventos de conexão recebida no transmissor e timeout de abertura do canal no espectador, sem estados ICE/DataChannel suficientes para localizar a falha.
+- Arquivos alterados: `index.html`, `sw.js` e esta auditoria.
+- Mudanças:
+  - Observa a PeerConnection interna associada à conexão de dados PeerJS nos dois lados, sem alterar a criação da conexão.
+  - Registra `connectionState`, `iceConnectionState`, `iceGatheringState`, `signalingState` e estado SCTP quando disponíveis.
+  - Registra erros ICE com código e texto resumido, sem URL, IP, SDP ou candidatos completos.
+  - Consulta `getStats()` em até seis amostras para identificar tipo/protocolo do par de candidatos selecionado e RTT, sem registrar endereços ou IDs.
+  - Mantém os eventos existentes de PeerJS para distinguir conexão recebida, abertura do canal, erro, fechamento e handshake.
+  - Incrementa o cache PWA de `tp-v2` para `tp-v3`.
+- Escopo preservado: não altera PeerJS 1.5.4, sinalização, STUN/TURN, configuração ICE, criação do DataChannel, captura, encoder, codec, bitrate, FPS ou transporte de mídia.
+- Validação automática: scripts inline compilados com `new Function()`; service worker compilado; manifest validado como JSON.
+- Teste real: pendente. Reproduzir uma tentativa PC → Android com transmissão ativa e copiar os relatórios de ambos os dispositivos.
+- Limitações: a PeerConnection interna pode não estar exposta pelo PeerJS em todos os estados; nesse caso o relatório indicará ausência de observação. Os candidatos selecionados só aparecem depois de existir um par válido.
+- Reversão: reverter este PR remove a instrumentação e restaura o cache anterior; não requer alteração de servidor.
+- Próximo passo: usar os estados ICE/SCTP e os eventos de abertura do canal para escolher a correção mínima; avaliar STUN/TURN somente se os dados indicarem falha de conectividade.
+
 ### 2026-12-02 — Timeouts do espectador e preservação de diagnóstico parcial
 - Estado: implementado em branch; validação sintática concluída; revisão e teste real PC/Android pendentes.
 - Evidência: o timeout de 18 segundos existia apenas para lives públicas; em tentativas privadas, PeerJS/canal de controle podiam permanecer pendentes. Ao esgotar cinco reconexões, o código apenas mostrava uma mensagem e não finalizava o diagnóstico. O relatório só era persistido em `diagFinish()`, então uma sessão interrompida antes disso podia perder eventos ainda em memória.
