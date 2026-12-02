@@ -386,7 +386,7 @@ const senderStatsPrev = new Map();
 let viewerTargetId = null, viewerNick = '', viewerRequestedPublic = false, viewerReconnectTimer = null, viewerIceTimer = null, viewerRetry = 0, viewerLeaving = false, captureInfo = 'Captura ainda não iniciada';
 let streamerReconnectTimer = null, streamerReconnectAttempt = 0;
 let liveHeartbeatTimer = null, liveExpiryTimer = null, viewerConnectTimer = null;
-let sessionDiag = null, lastSessionReport = '', senderStatsLastTick = 0;
+let sessionDiag = null, lastSessionReport = '', senderStatsLastTick = 0, lastDiagCheckpointAt = 0;
 const DIAG_STORAGE_KEY = 'tp_diag_last_v1';
 const DIAG_MAX_CHARS = 180000;
 const DIAG_MAX_LINES = 1800;
@@ -402,6 +402,16 @@ function diagEvent(event, data = {}) {
     sessionDiag.chars -= removed.length + 1;
     sessionDiag.dropped++;
   }
+  const critical = new Set(['SESSION_START','GROUP_SESSION_START','VIEWER_JOIN_REQUEST','VIEWER_PEER_OPEN','VIEWER_PEER_ERROR','VIEWER_CONTROL_OPEN','VIEWER_CONTROL_ERROR','VIEWER_CONTROL_OPEN_TIMEOUT','VIEWER_PEER_OPEN_TIMEOUT','VIEWER_RETRY_EXHAUSTED','VIEWER_WEBRTC_STATE','VIEWER_CALL_ERROR']);
+  if (critical.has(event) || performance.now() - lastDiagCheckpointAt >= 5000) diagSaveCheckpoint();
+}
+
+function diagSaveCheckpoint() {
+  if (!sessionDiag) return;
+  try {
+    localStorage.setItem(DIAG_STORAGE_KEY, diagBuildReport(true));
+    lastDiagCheckpointAt = performance.now();
+  } catch (e) {}
 }
 
 function diagBuildReport(active = false) {
@@ -643,6 +653,7 @@ $('gc').onkeydown = e => { if (e.key === 'Enter') setGroup($('gc').value); };
 $('gout').onclick = leaveGroup;
 $('gcp').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(grp); say('Código copiado.'); };
 try { const g = localStorage.getItem('grp'); if (g) setGroup(g); } catch (e) {}
+window.addEventListener('pagehide', () => diagSaveCheckpoint());
 document.addEventListener('visibilitychange', () => {
   if (sessionDiag) diagEvent('PAGE_VISIBILITY', { state: document.visibilityState });
 });
@@ -1351,7 +1362,9 @@ function scheduleViewerReconnect(reason) {
   clearTimeout(viewerConnectTimer); viewerConnectTimer = null;
   if (viewerLeaving || !viewerTargetId || viewerReconnectTimer) return;
   if (viewerRetry >= 5) {
-    say('Não foi possível recuperar a transmissão automaticamente. Tente entrar novamente.', true);
+    diagEvent('VIEWER_RETRY_EXHAUSTED', { attempts: viewerRetry, reason: reason || 'unknown' });
+    leave();
+    say('Não foi possível conectar após cinco tentativas. O relatório de diagnóstico está disponível abaixo.', true);
     return;
   }
   const delays = [1500, 2500, 4000, 7000, 10000];
@@ -1371,15 +1384,33 @@ function connectViewer(id, nick, isPublic = false) {
   clearInterval(vtimer); clearTimeout(viewerIceTimer); viewerIceTimer = null; vprev = null; vreportAt = 0; vfreezePending = 0; resetViewerHealth();
   say('Conectando…');
   const peer = vp = new Peer({ config: RTC_CONFIG });
-  if (isPublic) viewerConnectTimer = setTimeout(() => {
-    if (peer === vp && !viewerLeaving && !vcall) scheduleViewerReconnect('A live pública não iniciou a imagem a tempo.');
+  viewerConnectTimer = setTimeout(() => {
+    if (peer !== vp || viewerLeaving) return;
+    if (!vconn || !vconn.open) {
+      diagEvent(vconn ? 'VIEWER_CONTROL_OPEN_TIMEOUT' : 'VIEWER_PEER_OPEN_TIMEOUT', { timeoutMs: 18000 });
+      scheduleViewerReconnect(vconn ? 'O canal de controle não abriu a tempo.' : 'O PeerJS não abriu a tempo.');
+    } else if (isPublic && !vcall) {
+      scheduleViewerReconnect('A live pública não iniciou a imagem a tempo.');
+    }
   }, 18000);
   peer.on('open', () => {
     if (peer !== vp || viewerLeaving) return;
     diagEvent('VIEWER_PEER_OPEN', {});
     const conn = vconn = peer.connect(id, { reliable: true });
-    conn.on('open', () => { if (conn !== vconn) return; diagEvent('VIEWER_CONTROL_OPEN', {}); conn.send({ t: 'hi', nick }); say(isPublic ? 'Conectando à live pública…' : 'Aguardando o streamer aprovar…'); });
-    conn.on('error', e => diagEvent('VIEWER_CONTROL_ERROR', { type: e && e.type ? e.type : 'unknown' }));
+    conn.on('open', () => {
+      if (conn !== vconn) return;
+      clearTimeout(viewerConnectTimer); viewerConnectTimer = null;
+      diagEvent('VIEWER_CONTROL_OPEN', {});
+      conn.send({ t: 'hi', nick });
+      say(isPublic ? 'Conectando à live pública…' : 'Aguardando o streamer aprovar…');
+      if (isPublic) viewerConnectTimer = setTimeout(() => {
+        if (peer === vp && !viewerLeaving && !vcall) scheduleViewerReconnect('A live pública não iniciou a imagem a tempo.');
+      }, 18000);
+    });
+    conn.on('error', e => {
+      diagEvent('VIEWER_CONTROL_ERROR', { type: e && e.type ? e.type : 'unknown' });
+      if (peer === vp && !viewerLeaving) scheduleViewerReconnect('O canal de controle apresentou um erro.');
+    });
     conn.on('data', d => {
       if (d.t === 'ok') { say('Acesso liberado. Carregando a transmissão…'); if (vconn && vconn.open) vconn.send({ t: 'q', auto: true }); }
       if (d.t === 'capture' && d.state === 'paused') { showVideoWait('A captura da tela foi temporariamente interrompida. Aguardando o transmissor retomar…'); say('Aguardando a captura da tela voltar…'); }
