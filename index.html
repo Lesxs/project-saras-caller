@@ -105,6 +105,8 @@ main{max-width:920px;gap:16px}
 .stream-actions button{min-width:190px;min-height:44px}
 .helper-text{max-width:780px}
 .info-panel{padding:10px 12px;border:1px solid rgba(48,58,110,.7);border-radius:8px;background:rgba(9,12,30,.42)}
+#diagtools{align-items:center;justify-content:flex-start}
+#diagstatus{min-width:0;overflow-wrap:anywhere}
 #hw:empty,#camres:empty,#stats:empty{display:none}
 #pv{max-width:min(100%,560px);aspect-ratio:16/9;object-fit:contain;align-self:start}
 #pcv{max-width:220px;aspect-ratio:16/9;object-fit:cover}
@@ -282,6 +284,10 @@ button:disabled,select:disabled,input:disabled{opacity:.55;cursor:not-allowed}
           <div class="list-panel"><h2>Assistindo</h2><ul id="vw"></ul></div>
         </div>
       </div>
+      <div id="diagtools" class="action-row hide" aria-live="polite">
+        <button id="diagcopy" class="sec" type="button">Copiar diagnóstico da transmissão</button>
+        <span id="diagstatus" class="mut">O relatório inclui métricas e eventos técnicos, sem nomes ou identificadores dos participantes.</span>
+      </div>
     </div>
 
     <div id="stage" class="hide">
@@ -346,6 +352,95 @@ const senderStatsPrev = new Map();
 let viewerTargetId = null, viewerNick = '', viewerRequestedPublic = false, viewerReconnectTimer = null, viewerIceTimer = null, viewerRetry = 0, viewerLeaving = false, captureInfo = 'Captura ainda não iniciada';
 let streamerReconnectTimer = null, streamerReconnectAttempt = 0;
 let liveHeartbeatTimer = null, liveExpiryTimer = null, viewerConnectTimer = null;
+let sessionDiag = null, lastSessionReport = '', senderStatsLastTick = 0;
+const DIAG_STORAGE_KEY = 'tp_diag_last_v1';
+const DIAG_MAX_CHARS = 180000;
+const DIAG_MAX_LINES = 1800;
+
+function diagEvent(event, data = {}) {
+  if (!sessionDiag) return;
+  const elapsed = Math.max(0, performance.now() - sessionDiag.startedPerf);
+  const line = `+${(elapsed / 1000).toFixed(2)}s ${event} ${JSON.stringify(data)}`;
+  sessionDiag.lines.push(line);
+  sessionDiag.chars += line.length + 1;
+  while (sessionDiag.lines.length > DIAG_MAX_LINES || sessionDiag.chars > DIAG_MAX_CHARS) {
+    const removed = sessionDiag.lines.shift();
+    sessionDiag.chars -= removed.length + 1;
+    sessionDiag.dropped++;
+  }
+}
+
+function diagBuildReport(active = false) {
+  if (!sessionDiag && !lastSessionReport) return '';
+  if (!active) return lastSessionReport;
+  const s = sessionDiag;
+  return [
+    'SARASCALE — RELATÓRIO TÉCNICO DE TRANSMISSÃO',
+    'Formato: diagnóstico local; horários em ISO 8601; tempos relativos em segundos.',
+    'FPS de captura usa media-source.frames do WebRTC quando disponível; FPS exibido usa getVideoPlaybackQuality quando disponível.',
+    'O navegador não expõe de forma padronizada os tempos internos de callback de captura, conversão, readback de GPU ou fila interna do encoder; esses valores não são estimados.',
+    'STATS_SCHEDULER mede o intervalo do coletor getStats, não o callback interno de captura.',
+    `Início: ${s.startedAt}`,
+    'Privacidade: nomes, IDs de sala/peer, endereços e credenciais não são registrados.',
+    `Linhas descartadas pelo limite de armazenamento: ${s.dropped}`,
+    '--- EVENTOS E AMOSTRAS ---',
+    ...s.lines
+  ].join('\n');
+}
+
+function diagBegin() {
+  sessionDiag = { startedAt: new Date().toISOString(), startedPerf: performance.now(), lines: [], chars: 0, dropped: 0 };
+  $('diagtools').classList.remove('hide');
+  $('diagcopy').textContent = 'Copiar diagnóstico atual';
+  $('diagstatus').textContent = 'Diagnóstico sendo coletado durante a transmissão.';
+  diagEvent('SESSION_START', {
+    requestedResolution: Number($('res').value),
+    requestedFps: Number($('fps').value),
+    bitrateKbps: Number($('br').value),
+    priority: $('prio').value,
+    codecPreference: $('cdc').value,
+    visibility: $('visibility').value,
+    audioMode: $('asrc').value,
+    userAgent: navigator.userAgent,
+    visibilityState: document.visibilityState
+  });
+}
+
+function diagFinish(reason) {
+  if (!sessionDiag) return;
+  diagEvent('SESSION_END', { reason, durationSeconds: Number(((performance.now() - sessionDiag.startedPerf) / 1000).toFixed(2)) });
+  lastSessionReport = diagBuildReport(true);
+  sessionDiag = null;
+  try { localStorage.setItem(DIAG_STORAGE_KEY, lastSessionReport); } catch (e) {}
+  $('diagtools').classList.remove('hide');
+  $('diagcopy').textContent = 'Copiar relatório da última transmissão';
+  $('diagstatus').textContent = 'Relatório pronto. Use o botão para copiar e enviar para análise.';
+}
+
+async function copyDiagReport() {
+  const report = diagBuildReport(!!sessionDiag);
+  if (!report) return;
+  try {
+    await navigator.clipboard.writeText(report);
+    $('diagstatus').textContent = 'Diagnóstico copiado.';
+  } catch (e) {
+    const area = document.createElement('textarea');
+    area.value = report; area.setAttribute('readonly', '');
+    area.style.position = 'fixed'; area.style.opacity = '0';
+    document.body.appendChild(area); area.select();
+    const ok = document.execCommand('copy'); area.remove();
+    $('diagstatus').textContent = ok ? 'Diagnóstico copiado.' : 'Não foi possível copiar automaticamente. Verifique a permissão da área de transferência.';
+  }
+}
+
+$('diagcopy').onclick = copyDiagReport;
+try {
+  lastSessionReport = localStorage.getItem(DIAG_STORAGE_KEY) || '';
+  if (lastSessionReport) {
+    $('diagtools').classList.remove('hide');
+    $('diagstatus').textContent = 'Último relatório salvo neste navegador.';
+  }
+} catch (e) {}
 let viewerHealth = { videoStalls: 0, audioStalls: 0, lastNotice: 0, trackTimer: null };
 function resetViewerHealth() { clearTimeout(viewerHealth.trackTimer); viewerHealth = { videoStalls: 0, audioStalls: 0, lastNotice: 0, trackTimer: null }; }
 function watchViewerTracks(mediaStream) {
@@ -491,7 +586,13 @@ $('gc').onkeydown = e => { if (e.key === 'Enter') setGroup($('gc').value); };
 $('gout').onclick = leaveGroup;
 $('gcp').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(grp); say('Código copiado.'); };
 try { const g = localStorage.getItem('grp'); if (g) setGroup(g); } catch (e) {}
-addEventListener('pagehide', () => { if (myId && topic) navigator.sendBeacon(NTFY + topic, JSON.stringify({ t: 'off', id: myId })); });
+document.addEventListener('visibilitychange', () => {
+  if (sessionDiag) diagEvent('PAGE_VISIBILITY', { state: document.visibilityState });
+});
+addEventListener('pagehide', () => {
+  if (sessionDiag) diagFinish('page_unload');
+  if (myId && topic) navigator.sendBeacon(NTFY + topic, JSON.stringify({ t: 'off', id: myId }));
+});
 
 /* ---------- Streamer ---------- */
 function constraints() {
@@ -501,15 +602,17 @@ function constraints() {
 $('go').onclick = start; $('stop').onclick = stop;
 
 async function start() {
+  if (!grp) return say('Entre em um grupo primeiro.', true);
+  diagBegin();
   if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
   if (actx && actx.state === 'suspended') actx.resume();
-  if (!grp) return say('Entre em um grupo primeiro.', true);
   liveVisibility = $('visibility').value === 'public' ? 'public' : 'private';
   const mode = $('asrc').value, raw = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
   const opts = { video: constraints(), audio: mode === 'none' || (mode === 'win' && !WIN_AUDIO) ? false : raw };
   if (mode === 'win' && WIN_AUDIO) opts.windowAudio = 'window';
   if (mode === 'sys') opts.windowAudio = 'system';
-  try { stream = await navigator.mediaDevices.getDisplayMedia(opts); } catch (e) { return say('Captura cancelada.'); }
+  try { stream = await navigator.mediaDevices.getDisplayMedia(opts); }
+  catch (e) { diagFinish('capture_cancelled'); return say('Captura cancelada.'); }
   let note = '';
   const surf = stream.getVideoTracks()[0].getSettings().displaySurface, at = stream.getAudioTracks();
   if (mode === 'win') {
@@ -522,14 +625,24 @@ async function start() {
   const captureSettings = vt.getSettings();
   const actualCapture = `${captureSettings.width || '?'}×${captureSettings.height || '?'} · ${Math.round(captureSettings.frameRate || 0)} fps`;
   captureInfo = actualCapture;
-  vt.onended = stop;
+  diagEvent('CAPTURE_READY', {
+    width: captureSettings.width || null,
+    height: captureSettings.height || null,
+    frameRateReported: captureSettings.frameRate || null,
+    displaySurface: captureSettings.displaySurface || 'not_reported',
+    audioTracks: at.length,
+    videoTrackState: vt.readyState
+  });
+  vt.onended = () => { diagEvent('CAPTURE_TRACK_ENDED', { readyState: vt.readyState }); stop(); };
   vt.addEventListener('mute', () => {
     if (!stream || vt.readyState !== 'live') return;
+    diagEvent('CAPTURE_MUTED', { readyState: vt.readyState });
     say('A fonte da captura ficou temporariamente indisponível. Quando o navegador voltar a fornecer imagem, a transmissão será retomada.', true);
     viewers.forEach(v => { try { v.conn.send({ t: 'capture', state: 'paused' }); } catch (e) {} });
   });
   vt.addEventListener('unmute', () => {
     if (!stream || vt.readyState !== 'live') return;
+    diagEvent('CAPTURE_UNMUTED', { readyState: vt.readyState });
     say('Captura de tela retomada.');
     viewers.forEach(v => { try { v.conn.send({ t: 'capture', state: 'live' }); } catch (e) {} });
   });
@@ -541,6 +654,7 @@ async function start() {
   const id = 'sv' + token();
   hp = new Peer(id, { config: RTC_CONFIG });
   hp.on('open', () => {
+    diagEvent('SIGNALING_OPEN', { reconnected: myId === id });
     streamerReconnectAttempt = 0; clearTimeout(streamerReconnectTimer); streamerReconnectTimer = null;
     if (myId === id) { say(''); return; }
     myId = id; lives.delete(id); drawLives();
@@ -550,7 +664,17 @@ async function start() {
     $('visibility').disabled = true;
     $('live').classList.remove('hide'); tag('Ao vivo', 1);
     $('go').classList.add('hide'); $('stop').classList.remove('hide');
-    timer = setInterval(stats, 2000);
+    senderStatsLastTick = performance.now();
+    timer = setInterval(() => {
+      const now = performance.now();
+      diagEvent('STATS_SCHEDULER', {
+        intervalMs: Number((now - senderStatsLastTick).toFixed(1)),
+        lateByMs: Number(Math.max(0, now - senderStatsLastTick - 2000).toFixed(1))
+      });
+      senderStatsLastTick = now;
+      stats();
+    }, 2000);
+    diagEvent('SIGNALING_READY', { peerConnectionState: hp && hp.disconnected ? 'disconnected' : 'open' });
   });
   hp.on('connection', conn => {
     conn.on('data', d => {
@@ -579,6 +703,7 @@ async function start() {
       else draw(true);
     });
     conn.on('close', () => {
+      diagEvent('CONTROL_CONNECTION_CLOSED', { wasViewer: viewers.has(conn.peer), wasPending: pend.has(conn.peer) });
       pend.delete(conn.peer);
       senderStatsPrev.delete(conn.peer);
       const v = viewers.get(conn.peer);
@@ -596,8 +721,9 @@ async function start() {
       if (hp && !hp.destroyed && hp.disconnected) { try { hp.reconnect(); } catch (e) { rec(); } }
     }, delay);
   };
-  hp.on('disconnected', rec);
+  hp.on('disconnected', () => { diagEvent('SIGNALING_DISCONNECTED', {}); rec(); });
   hp.on('error', e => {
+    diagEvent('SIGNALING_ERROR', { type: e && e.type ? e.type : 'unknown' });
     if (e.type === 'network' || e.type === 'socket-error' || e.type === 'socket-closed') rec();
     else say('Erro de conexão: ' + e.type, true);
   });
@@ -807,10 +933,11 @@ $('camlist').onclick = async () => {
 
 function accept(id) {
   const p = pend.get(id); if (!p || !stream) return;
+  diagEvent('VIEWER_ACCEPTED', { viewerNumber: viewers.size + 1 });
   pend.delete(id);
   const call = hp.call(id, stream, { sdpTransform: pref });
-  call.on('close', () => { viewers.delete(id); draw(); });
-  call.on('error', () => { viewers.delete(id); draw(); });
+  call.on('close', () => { diagEvent('VIEWER_CALL_CLOSED', { viewerNumber: Array.from(viewers.keys()).indexOf(id) + 1 }); viewers.delete(id); draw(); });
+  call.on('error', e => { diagEvent('VIEWER_CALL_ERROR', { type: e && e.type ? e.type : 'unknown' }); viewers.delete(id); draw(); });
   viewers.set(id, { conn: p.conn, call, nick: p.nick, auto: true, q: null, tierIndex: 0, badSamples: 0, goodSamples: 0 });
   p.conn.send({ t: 'ok' });
   p.conn.send({ t: 'pos', pos: $('hpos').value });
@@ -819,6 +946,7 @@ function accept(id) {
   if (call.peerConnection) call.peerConnection.addEventListener('connectionstatechange', () => {
     applyBr(call);
     const state = call.peerConnection.connectionState;
+    diagEvent('WEBRTC_CONNECTION_STATE', { state });
     if (state === 'connected') recoveryNotified = false;
     if ((state === 'failed' || state === 'closed') && !recoveryNotified) {
       recoveryNotified = true;
@@ -862,6 +990,7 @@ function adaptiveProfiles() {
 function adaptViewer(v, d) {
   const profiles = adaptiveProfiles();
   v.tierIndex = Math.max(0, Math.min(v.tierIndex || 0, profiles.length - 1));
+  const previousTier = v.tierIndex;
   const p = profiles[v.tierIndex];
   const recF = Math.max(0, +d.recF || 0), decF = Math.max(0, +d.decF || 0), loss = Math.max(0, +d.lossRate || 0);
   const drop = Math.max(0, +d.dropRate || 0), rtt = Math.max(0, +d.rtt || 0);
@@ -874,12 +1003,16 @@ function adaptViewer(v, d) {
   if (weak) {
     v.badSamples = (v.badSamples || 0) + 1; v.goodSamples = 0;
     if (v.badSamples >= 2 && v.tierIndex < profiles.length - 1) {
-      v.tierIndex++; v.badSamples = 0; applyBr(v.call);
+      v.tierIndex++; v.badSamples = 0;
+      diagEvent('ADAPTIVE_PROFILE_DOWN', { from: previousTier, to: v.tierIndex, reason: 'weak_receiver_or_network_sample' });
+      applyBr(v.call);
     }
   } else if (strong) {
     v.goodSamples = (v.goodSamples || 0) + 1; v.badSamples = 0;
     if (v.goodSamples >= 4 && v.tierIndex > 0) {
-      v.tierIndex--; v.goodSamples = 0; applyBr(v.call);
+      v.tierIndex--; v.goodSamples = 0;
+      diagEvent('ADAPTIVE_PROFILE_UP', { from: previousTier, to: v.tierIndex, reason: 'stable_receiver_samples' });
+      applyBr(v.call);
     }
   } else {
     v.badSamples = 0; v.goodSamples = 0;
@@ -905,20 +1038,28 @@ async function applyBr(call) {
 }
 
 ['res', 'fps', 'prio'].forEach(k => $(k).onchange = () => {
+  diagEvent('STREAM_SETTING_CHANGED', { setting: k, value: $(k).value });
   if (stream && (k === 'res' || k === 'fps')) stream.getVideoTracks()[0].applyConstraints(constraints()).catch(() => {});
   viewers.forEach(v => { v.tierIndex = 0; v.badSamples = 0; v.goodSamples = 0; applyBr(v.call); });
 });
-$('br').onchange = () => viewers.forEach(v => applyBr(v.call));
+$('br').onchange = () => {
+  diagEvent('STREAM_SETTING_CHANGED', { setting: 'bitrateKbps', value: Number($('br').value) });
+  viewers.forEach(v => applyBr(v.call));
+};
 
 async function stats() {
+  const statsStarted = performance.now();
   if (!viewers.size) {
+    diagEvent('SENDER_SAMPLE', { viewers: 0, state: 'waiting_for_viewer' });
     $('stats').textContent = `Captura da fonte: ${captureInfo}\nAguardando espectadores…`;
     $('vdiag').replaceChildren();
     const li = document.createElement('li'); li.textContent = 'Aguardando dados da transmissão…'; $('vdiag').appendChild(li);
     senderStatsPrev.clear(); return;
   }
   const summary = [], details = [];
+  let viewerNumber = 0;
   for (const [id, v] of viewers) {
+    viewerNumber++;
     try {
       const r = await v.call.peerConnection.getStats();
       let o, src, cp; const codecs = {};
@@ -945,6 +1086,31 @@ async function stats() {
       const cod = ((codecs[o.codecId] || {}).mimeType || '?').replace('video/', '');
       v.localDiag = { capF, encF, sntF, encMs, lim, avail, rtt, kbps, powerEfficient: !!o.powerEfficientEncoder };
       const remote = v.remoteStats || {};
+      diagEvent('SENDER_SAMPLE', {
+        viewerNumber,
+        captureFps: Number(capF.toFixed(2)),
+        encodedFps: Number(encF.toFixed(2)),
+        sentFps: Number(sntF.toFixed(2)),
+        encodeMsPerFrame: Number(encMs.toFixed(3)),
+        bitrateKbps: kbps,
+        availableOutgoingKbps: avail || null,
+        rttMs: rtt || null,
+        qualityLimitation: lim,
+        framesNotEncodedEstimate: drop,
+        encoder: o.encoderImplementation || null,
+        codec: ((codecs[o.codecId] || {}).mimeType || null),
+        remote: remote.recF !== undefined ? {
+          receivedFps: Number((remote.recF || 0).toFixed(2)),
+          decodedFps: Number((remote.decF || 0).toFixed(2)),
+          displayedFps: Number.isFinite(remote.displayF) ? Number(remote.displayF.toFixed(2)) : null,
+          displayedDroppedFrames: Number.isFinite(remote.displayDropped) ? remote.displayDropped : null,
+          lossPercent: Number((100 * (remote.lossRate || 0)).toFixed(2)),
+          dropPercent: Number((100 * (remote.dropRate || 0)).toFixed(2)),
+          jitterMs: Number(((remote.jitter || 0) * 1000).toFixed(2)),
+          rttMs: Number((remote.rtt || 0).toFixed(1)),
+          freezes: remote.freezes || 0
+        } : null
+      });
       let why = 'Sem limitação reportada';
       if (lim === 'cpu') why = 'Limite de CPU/encoder';
       else if (lim === 'bandwidth') why = 'Limite de banda';
@@ -956,7 +1122,7 @@ async function stats() {
       const localText = `Captura ${Math.round(capF)} fps · codificação ${Math.round(encF)} fps · envio ${Math.round(sntF)} fps · ${encMs.toFixed(1)} ms/quadro`;
       const netText = `${kbps} kbps enviados${avail ? ` · banda estimada ${avail} kbps` : ''}${rtt ? ` · RTT ${rtt} ms` : ''} · limite ${lim}`;
       summary.push(`${v.nick}: ${localText}\n${cod} · ${o.encoderImplementation || 'encoder não identificado'}${o.powerEfficientEncoder === true ? ' (GPU eficiente reportada)' : o.powerEfficientEncoder === false ? ' (GPU eficiente não reportada)' : ' (aceleração não informada)'} · ${netText}`);
-      const remoteText = remote.recF !== undefined ? `Recebido ${Math.round(remote.recF)} fps · decodificado ${Math.round(remote.decF || 0)} fps · perda ${(100 * (remote.lossRate || 0)).toFixed(1)}% · descarte ${(100 * (remote.dropRate || 0)).toFixed(1)}% · jitter ${Math.round((remote.jitter || 0) * 1000)} ms · RTT ${Math.round(remote.rtt || 0)} ms · congelamentos ${remote.freezes || 0}` : 'Aguardando métricas do espectador…';
+      const remoteText = remote.recF !== undefined ? `Recebido ${Math.round(remote.recF)} fps · decodificado ${Math.round(remote.decF || 0)} fps${Number.isFinite(remote.displayF) ? ' · exibido ' + Math.round(remote.displayF) + ' fps' : ''} · perda ${(100 * (remote.lossRate || 0)).toFixed(1)}% · descarte ${(100 * (remote.dropRate || 0)).toFixed(1)}% · jitter ${Math.round((remote.jitter || 0) * 1000)} ms · RTT ${Math.round(remote.rtt || 0)} ms · congelamentos ${remote.freezes || 0}` : 'Aguardando métricas do espectador…';
       details.push({ nick: v.nick, localText, remoteText, why, bgp, drop });
     } catch (e) {
       details.push({ nick: v.nick, localText: 'Não foi possível ler as métricas locais.', remoteText: '', why: 'Verifique a conexão', bgp: false, drop: 0 });
@@ -964,6 +1130,7 @@ async function stats() {
   }
   $('stats').textContent = `Captura da fonte: ${captureInfo}\n\n` + summary.join('\n\n');
   const ul = $('vdiag'); ul.replaceChildren();
+  diagEvent('SENDER_STATS_COMPLETE', { durationMs: Number((performance.now() - statsStarted).toFixed(1)), viewers: viewers.size });
   details.forEach(d => {
     const li = document.createElement('li'); li.style.display = 'grid'; li.style.alignItems = 'start';
     const title = document.createElement('b'); title.textContent = d.nick;
@@ -985,8 +1152,11 @@ async function vstats() {
       else if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded' && (!cp || s.bytesReceived > cp.bytesReceived)) cp = s;
     });
     if (!i) return;
+    const playbackQuality = $('v').getVideoPlaybackQuality ? $('v').getVideoPlaybackQuality() : null;
     const now = {
       t: i.timestamp, rec: i.framesReceived || 0, dec: i.framesDecoded || 0,
+      playback: playbackQuality ? playbackQuality.totalVideoFrames : null,
+      playbackDropped: playbackQuality ? playbackQuality.droppedVideoFrames : null,
       drp: i.framesDropped || 0, lost: i.packetsLost || 0,
       packets: i.packetsReceived || 0, freezes: i.freezeCount || 0, bytes: i.bytesReceived || 0, jitter: Math.max(0, i.jitter || 0),
       audioPackets: a ? (a.packetsReceived || 0) : null, audioBytes: a ? (a.bytesReceived || 0) : null,
@@ -996,6 +1166,8 @@ async function vstats() {
       const dt = Math.max(0.1, (now.t - vprev.t) / 1000);
       const recF = Math.max(0, (now.rec - vprev.rec) / dt);
       const decF = Math.max(0, (now.dec - vprev.dec) / dt);
+      const displayF = now.playback !== null && vprev.playback !== null ? Math.max(0, (now.playback - vprev.playback) / dt) : null;
+      const displayDropped = now.playbackDropped !== null && vprev.playbackDropped !== null ? Math.max(0, now.playbackDropped - vprev.playbackDropped) : null;
       const dropDelta = Math.max(0, now.drp - vprev.drp);
       const packetDelta = Math.max(0, now.packets - vprev.packets);
       const lostDelta = Math.max(0, now.lost - vprev.lost);
@@ -1019,12 +1191,12 @@ async function vstats() {
         say('O áudio parece ter parado. Tentando recuperar a transmissão…', true);
         scheduleViewerReconnect('O fluxo de áudio parou enquanto o vídeo continuou.');
       }
-      $('vst').textContent = `Recebido ${Math.round(recF)} fps · decodificado ${Math.round(decF)} fps · ${kbps} kbps\n` +
+      $('vst').textContent = `Recebido ${Math.round(recF)} fps · decodificado ${Math.round(decF)} fps${displayF === null ? '' : ' · exibido ' + Math.round(displayF) + ' fps'} · ${kbps} kbps\n` +
         `Perda ${(100 * lossRate).toFixed(1)}% · descarte ${(100 * dropRate).toFixed(1)}% · jitter ${Math.round(jitter * 1000)} ms · congelamentos ${now.freezes}\n` +
         `${((codecs[i.codecId] || {}).mimeType || '?').replace('video/', '')} · ${i.decoderImplementation || 'decoder não identificado'}${i.powerEfficientDecoder === true ? ' (GPU eficiente reportada)' : i.powerEfficientDecoder === false ? ' (GPU eficiente não reportada)' : ' (aceleração não informada)'} · RTT ${Math.round(rtt)} ms` +
         (a ? `\nÁudio: jitter ${Math.round(now.audioJitter * 1000)} ms · perda ${Math.max(0, now.audioLost)} pacotes` : '');
       if (vconn && vconn.open && now.t - (vreportAt || 0) >= 3500) {
-        vconn.send({ t: 'qstats', recF, decF, lossRate, dropRate, rtt, jitter, freezes: vfreezePending, audioJitter: now.audioJitter });
+        vconn.send({ t: 'qstats', recF, decF, displayF, displayDropped, lossRate, dropRate, rtt, jitter, freezes: vfreezePending, audioJitter: now.audioJitter });
         vreportAt = now.t; vfreezePending = 0;
       }
     }
@@ -1090,6 +1262,7 @@ function stop() {
   if (myId && topic) post({ t: 'off', id: myId });
   myId = null;
   $('pv').srcObject = null; closeCam();
+  diagFinish('stopped_by_user');
   if (stream) stream.getTracks().forEach(t => t.stop());
   if (hp) hp.destroy();
   stream = hp = null; fh = []; senderStatsPrev.clear(); pend.clear(); viewers.clear(); draw();
