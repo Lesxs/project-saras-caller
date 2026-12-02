@@ -204,7 +204,12 @@ Para cada mudança relevante que for proposta para integração:
   - Atualiza a descrição do PWA para comunicar o uso pelo computador e celular.
   - Incrementa o cache do service worker de `tp-v1` para `tp-v2`, invalidando o cache anterior na ativação; a estratégia continua rede-primeiro.
 - Validação automática:
-  - A ser confirmada após revisão do conteúdo final do branch.
+  - Os dois scripts inline de `index.html` foram compilados com `new Function()`: OK.
+  - `sw.js` foi compilado com `new Function()`: OK.
+  - `manifest.webmanifest` foi analisado como JSON: OK.
+  - IDs HTML duplicados: nenhum.
+  - Verificações estruturais confirmaram detector mobile, ocultação do painel de transmissão, bloqueio de `start()` antes de `getDisplayMedia()` e preservação da lista/controles do espectador: OK.
+  - A revisão do diff confirmou que os módulos PeerJS/WebRTC e as rotinas de captura/encoder não foram alterados.
 - Teste real:
   - Pendente: abrir no Chrome Android e confirmar que o painel de transmissão não aparece, que o grupo/lista continuam acessíveis e que uma live pode ser assistida.
   - Pendente: confirmar no desktop que o painel de transmissão continua disponível e funcional.
