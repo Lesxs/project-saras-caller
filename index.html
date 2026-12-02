@@ -378,6 +378,8 @@ function diagBuildReport(active = false) {
     'SARASCALE — RELATÓRIO TÉCNICO DE TRANSMISSÃO',
     'Formato: diagnóstico local; horários em ISO 8601; tempos relativos em segundos.',
     'FPS de captura usa media-source.frames do WebRTC quando disponível; FPS exibido usa getVideoPlaybackQuality quando disponível.',
+    'O navegador não expõe de forma padronizada os tempos internos de callback de captura, conversão, readback de GPU ou fila interna do encoder; esses valores não são estimados.',
+    'STATS_SCHEDULER mede o intervalo do coletor getStats, não o callback interno de captura.',
     `Início: ${s.startedAt}`,
     'Privacidade: nomes, IDs de sala/peer, endereços e credenciais não são registrados.',
     `Linhas descartadas pelo limite de armazenamento: ${s.dropped}`,
@@ -584,6 +586,9 @@ $('gc').onkeydown = e => { if (e.key === 'Enter') setGroup($('gc').value); };
 $('gout').onclick = leaveGroup;
 $('gcp').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(grp); say('Código copiado.'); };
 try { const g = localStorage.getItem('grp'); if (g) setGroup(g); } catch (e) {}
+document.addEventListener('visibilitychange', () => {
+  if (sessionDiag) diagEvent('PAGE_VISIBILITY', { state: document.visibilityState });
+});
 addEventListener('pagehide', () => {
   if (sessionDiag) diagFinish('page_unload');
   if (myId && topic) navigator.sendBeacon(NTFY + topic, JSON.stringify({ t: 'off', id: myId }));
@@ -649,6 +654,7 @@ async function start() {
   const id = 'sv' + token();
   hp = new Peer(id, { config: RTC_CONFIG });
   hp.on('open', () => {
+    diagEvent('SIGNALING_OPEN', { reconnected: myId === id });
     streamerReconnectAttempt = 0; clearTimeout(streamerReconnectTimer); streamerReconnectTimer = null;
     if (myId === id) { say(''); return; }
     myId = id; lives.delete(id); drawLives();
@@ -697,6 +703,7 @@ async function start() {
       else draw(true);
     });
     conn.on('close', () => {
+      diagEvent('CONTROL_CONNECTION_CLOSED', { wasViewer: viewers.has(conn.peer), wasPending: pend.has(conn.peer) });
       pend.delete(conn.peer);
       senderStatsPrev.delete(conn.peer);
       const v = viewers.get(conn.peer);
