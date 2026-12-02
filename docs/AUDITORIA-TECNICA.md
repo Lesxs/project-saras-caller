@@ -184,7 +184,8 @@ Para cada mudança relevante que for proposta para integração:
 
 
 ### 2026-12-02 — Interface mobile exclusiva para espectador
-- Estado: implementado na branch `ui/mobile-viewer-only`; validação sintática e estrutural executada nesta entrega; revisão do PR e teste real em celular pendentes.
+- Estado: integrado à `main` via PR #6; validação sintática e estrutural concluída; teste real em celular e desktop pendente.
+- Merge commit: `6f113fd5c281c8a0efd90e37abae3d68aa90c749`.
 - Objetivo: manter uma única aplicação web/PWA, mas oferecer no navegador de celular somente a experiência de espectador. A interface desktop e seus recursos de transmissão devem permanecer inalterados.
 - Evidência/decisão de arquitetura:
   - A aplicação é estática e compartilhada: `index.html`, `manifest.webmanifest` e `sw.js`; transmissão e espectador usam o mesmo código e a mesma camada PeerJS/WebRTC.
@@ -219,4 +220,4 @@ Para cada mudança relevante que for proposta para integração:
 - Reversão:
   - Reverter este PR restaura a interface compartilhada anterior e o cache PWA anterior, sem tocar no motor de transmissão.
 - Próximo passo:
-  - Revisar o PR, executar validações automatizadas, integrar após revisão e então realizar o teste real em Android e desktop.
+  - Aguardar a publicação do GitHub Pages e testar no Chrome Android e no desktop. Depois, retomar o diagnóstico da conexão PC ↔ Android com relatórios `transmitter` e `viewer`.
