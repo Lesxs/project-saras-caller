@@ -706,7 +706,11 @@ async function start() {
     diagEvent('SIGNALING_READY', { peerConnectionState: hp && hp.disconnected ? 'disconnected' : 'open' });
   });
   hp.on('connection', conn => {
+    diagEvent('VIEWER_CONTROL_INCOMING', {});
+    conn.on('open', () => diagEvent('VIEWER_CONTROL_CHANNEL_OPEN', {}));
+    conn.on('error', e => diagEvent('VIEWER_CONTROL_CHANNEL_ERROR', { type: e && e.type ? e.type : 'unknown' }));
     conn.on('data', d => {
+      if (d && d.t === 'hi') diagEvent('VIEWER_HELLO_RECEIVED', {});
       if (d && viewers.has(conn.peer)) {
         const v = viewers.get(conn.peer);
         if (d.t === 'q') {
