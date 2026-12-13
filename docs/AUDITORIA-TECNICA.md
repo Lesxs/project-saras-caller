@@ -328,3 +328,5 @@ Para cada mudança relevante que for proposta para integração:
 - Limitações: `availableOutgoingBitrate` é uma estimativa do navegador e pode não existir em algumas implementações. RTT alto isoladamente não prova congestionamento; é usado como sinal conservador em conjunto com as demais métricas. A meta de 16 ms é de processamento por quadro, não de ping.
 - Teste real pendente: comparar 1080p/60 e 720p/60 em dois dispositivos, observar bitrate aplicado, FPS enviado/recebido/exibido, perda, jitter, RTT e rota ICE.
 - Próximo passo: validar sintaxe e revisar o diff antes de qualquer integração à `main`.
+- Complemento: a adaptação também considera o FPS efetivamente apresentado no elemento de vídeo do espectador quando a API `getVideoPlaybackQuality()` está disponível; essa métrica ajuda a separar recepção/decodificação de apresentação.
+- O teto de bitrate é reaplicado quando a estimativa suavizada de banda muda pelo menos 15%, evitando chamadas de `setParameters()` em toda amostra.
