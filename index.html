@@ -579,6 +579,7 @@ function watchViewerTracks(mediaStream) {
 }
 const pend = new Map(), viewers = new Map(), lives = new Map();
 let livePublishInFlight = false, liveDirectoryWarning = false;
+let liveRetryTimer = null, liveRetryAttempt = 0, ntfyBlockedUntil = 0;
 async function post(o) {
   try {
     const response = await fetch(NTFY + topic, {
@@ -587,48 +588,74 @@ async function post(o) {
       cache: 'no-store',
       body: JSON.stringify(o)
     });
-    return { ok: response.ok, status: response.status };
+    const header = response.headers.get('Retry-After');
+    let retryAfterMs = 0;
+    if (header) {
+      const seconds = Number(header);
+      retryAfterMs = Number.isFinite(seconds) && seconds > 0
+        ? seconds * 1000
+        : Math.max(0, Date.parse(header) - Date.now());
+    }
+    return { ok: response.ok, status: response.status, retryAfterMs };
   } catch (e) {
-    return { ok: false, status: 0 };
+    return { ok: false, status: 0, retryAfterMs: 0 };
   }
 }
+function scheduleLiveRetry(id, requestedDelay = 0) {
+  clearTimeout(liveRetryTimer);
+  if (!stream || myId !== id || !topic) return;
+  const backoff = Math.min(300000, 15000 * Math.pow(2, Math.min(liveRetryAttempt++, 5)));
+  const jitter = Math.round(Math.random() * Math.min(10000, backoff * 0.2));
+  const delay = Math.max(requestedDelay, backoff + jitter, ntfyBlockedUntil - Date.now(), 1000);
+  liveRetryTimer = setTimeout(() => {
+    liveRetryTimer = null;
+    announceLive(id);
+  }, delay);
+  diagEvent('LIVE_RETRY_SCHEDULED', { delayMs: delay });
+}
 
-// Confirma o anúncio no ntfy antes de considerar a live publicada na lista.
-// Se a rede falhar, tenta novamente sem interromper a transmissão WebRTC.
+// Um único POST por ciclo: 429 nunca gera uma rajada de novas tentativas.
+// O Retry-After do servidor é respeitado; sem ele, usa backoff exponencial.
 async function announceLive(id) {
   if (livePublishInFlight || !stream || myId !== id || !topic) return;
+  if (Date.now() < ntfyBlockedUntil) {
+    scheduleLiveRetry(id, ntfyBlockedUntil - Date.now());
+    return;
+  }
   livePublishInFlight = true;
-  const delays = [0, 1200, 3000, 6000];
-  let result = { ok: false, status: 0 };
   try {
-    for (let attempt = 0; attempt < delays.length; attempt++) {
-      if (!stream || myId !== id || !topic) return;
-      if (delays[attempt]) await new Promise(resolve => setTimeout(resolve, delays[attempt]));
-      if (!stream || myId !== id || !topic) return;
-      const publishStarted = performance.now();
-      result = await post({
-        t: 'on', id,
-        name: $('nick').value.trim().slice(0, 20) || 'Streamer',
-        visibility: liveVisibility
-      });
-      diagEvent('LIVE_ANNOUNCE_RESULT', { attempt: attempt + 1, ok: result.ok, status: result.status, durationMs: Number((performance.now() - publishStarted).toFixed(1)) });
-      // Se a transmissão terminou enquanto o pedido estava em trânsito,
-      // envia "off" novamente para impedir que um anúncio atrasado ressuscite a live.
-      if (!stream || myId !== id || !topic) {
-        await post({ t: 'off', id });
-        return;
-      }
-      if (result.ok) {
-        if (liveDirectoryWarning && myId === id) say('');
-        liveDirectoryWarning = false;
-        return;
-      }
+    const publishStarted = performance.now();
+    const result = await post({
+      t: 'on', id,
+      name: $('nick').value.trim().slice(0, 20) || 'Streamer',
+      visibility: liveVisibility
+    });
+    diagEvent('LIVE_ANNOUNCE_RESULT', {
+      ok: result.ok, status: result.status,
+      retryAfterMs: result.retryAfterMs || null,
+      durationMs: Number((performance.now() - publishStarted).toFixed(1))
+    });
+    if (!stream || myId !== id || !topic) return;
+    if (result.ok) {
+      liveRetryAttempt = 0;
+      ntfyBlockedUntil = 0;
+      clearTimeout(liveRetryTimer); liveRetryTimer = null;
+      if (liveDirectoryWarning) say('');
+      liveDirectoryWarning = false;
+      return;
     }
-    if (myId === id && stream) {
+    if (result.status === 429) {
+      const wait = result.retryAfterMs || Math.min(300000, 60000 * Math.pow(2, Math.min(liveRetryAttempt, 3)));
+      ntfyBlockedUntil = Date.now() + wait;
       liveDirectoryWarning = true;
-      const reason = result.status ? 'HTTP ' + result.status : 'falha de rede/CORS';
-      say('A transmissão está ativa, mas não foi possível publicá-la na lista do grupo (' + reason + '). O site tentará novamente automaticamente.', true);
+      say('A transmissão continua ativa, mas a lista do grupo atingiu o limite temporário do serviço de sinalização. Nova tentativa em ' + Math.ceil(wait / 1000) + ' s.', true);
+      scheduleLiveRetry(id, wait);
+      return;
     }
+    liveDirectoryWarning = true;
+    const reason = result.status ? 'HTTP ' + result.status : 'falha de rede/CORS';
+    say('A transmissão está ativa, mas a lista do grupo não pôde ser atualizada (' + reason + '). Nova tentativa automática programada.', true);
+    scheduleLiveRetry(id, result.retryAfterMs || 0);
   } finally {
     livePublishInFlight = false;
   }
@@ -655,7 +682,7 @@ function subscribe() {
   if (es) es.close();
   clearInterval(liveExpiryTimer);
   lives.clear(); drawLives();
-  es = new EventSource(NTFY + topic + '/sse?since=12h');
+  es = new EventSource(NTFY + topic + '/sse?since=5m');
   let lastSseErrorState = -1;
   es.onopen = () => { lastSseErrorState = -1; diagEvent('DIRECTORY_SSE_OPEN', { readyState: es.readyState }); };
   es.onerror = () => {
@@ -674,7 +701,7 @@ function subscribe() {
       // O histórico do ntfy pode conter anúncios de lives encerradas sem evento "off".
       if (d.t === 'on' && d.id !== myId) {
         if (!at) reason = 'missing_timestamp';
-        else if (ageSeconds > 80) reason = 'stale_announcement';
+        else if (ageSeconds > 150) reason = 'stale_announcement';
         else {
           lives.set(d.id, { name: String(d.name || 'Live').slice(0, 20), visibility: d.visibility === 'public' ? 'public' : 'private', at });
           accepted = true; reason = 'live_added';
@@ -687,7 +714,7 @@ function subscribe() {
   };
   liveExpiryTimer = setInterval(() => {
     let changed = false;
-    lives.forEach((l, id) => { if (Date.now() - l.at > 80000) { lives.delete(id); changed = true; } });
+    lives.forEach((l, id) => { if (Date.now() - l.at > 150000) { lives.delete(id); changed = true; } });
     if (changed) drawLives();
   }, 15000);
 }
@@ -708,6 +735,8 @@ function leaveGroup() {
   if (sessionDiag && sessionDiag.context === 'directory') diagFinish('left_group');
   if (es) es.close();
   clearInterval(liveExpiryTimer); liveExpiryTimer = null;
+  clearInterval(liveHeartbeatTimer); liveHeartbeatTimer = null;
+  clearTimeout(liveRetryTimer); liveRetryTimer = null; liveRetryAttempt = 0; ntfyBlockedUntil = 0;
   grp = topic = null; try { localStorage.removeItem('grp'); } catch (e) {}
   $('gon').classList.add('hide'); $('gin').classList.remove('hide'); $('app').classList.add('hide');
 }
@@ -794,7 +823,7 @@ async function start() {
     myId = id; lives.delete(id); drawLives();
     announceLive(id);
     clearInterval(liveHeartbeatTimer);
-    liveHeartbeatTimer = setInterval(() => { if (myId === id && stream && hp && !hp.destroyed) announceLive(id); }, 25000);
+    liveHeartbeatTimer = setInterval(() => { if (myId === id && stream && hp && !hp.destroyed) announceLive(id); }, 60000);
     $('visibility').disabled = true;
     $('live').classList.remove('hide'); tag('Ao vivo', 1);
     $('go').classList.add('hide'); $('stop').classList.remove('hide');
