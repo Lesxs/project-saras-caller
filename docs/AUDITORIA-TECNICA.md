@@ -312,3 +312,19 @@ Para cada mudança relevante que for proposta para integração:
 - Limitação: STUN ajuda a descobrir rotas, mas não garante conectividade em todas as combinações de NAT/firewall. Sem TURN, algumas redes restritas podem não formar uma rota P2P; não será adicionado serviço pago ou credencial fictícia.
 - Reversão: reverter o commit desta branch remove a telemetria adicional sem mudar o transporte.
 - Próximo passo: validar sintaxe e usar as métricas de rota em teste real para decidir se há um problema de NAT/rota ou de desempenho de codificação.
+
+### 2026-12-13 — Controle de bitrate pela estimativa de banda WebRTC
+- Estado: implementado na branch `perf/adaptive-frame-budget`; validação sintática pendente; teste real em duas redes pendente.
+- Objetivo: proteger a fluidez de 60 FPS sem enviar continuamente acima da capacidade estimada da rota.
+- Mudanças:
+  - Suaviza a estimativa `availableOutgoingBitrate` com média móvel exponencial (65% da amostra anterior e 35% da nova) para reduzir oscilações.
+  - Limita o teto de bitrate por espectador a 82% da banda de saída estimada, respeitando também o limite configurado e o perfil de resolução/FPS.
+  - Quando a estimativa não está disponível, preserva o teto do perfil e deixa o controle de congestionamento nativo do WebRTC atuar.
+  - Considera pressão de rede mais cedo: perda acima de 2%, jitter acima de 35 ms, RTT acima de 350 ms ou banda estimada abaixo do necessário para o perfil.
+  - Detecta lacuna de FPS entre captura e codificação e registra o motivo específico da redução de perfil.
+  - Registra a banda suavizada e o teto de bitrate aplicado por espectador.
+  - Mantém a preferência `maintain-framerate`: em congestionamento, a estratégia continua priorizando FPS e reduzindo resolução/bitrate antes de reduzir a taxa de quadros.
+- Escopo preservado: não adiciona TURN pago, não troca PeerJS, ntfy, STUN, codecs nem a arquitetura P2P; não força um codec ou encoder físico.
+- Limitações: `availableOutgoingBitrate` é uma estimativa do navegador e pode não existir em algumas implementações. RTT alto isoladamente não prova congestionamento; é usado como sinal conservador em conjunto com as demais métricas. A meta de 16 ms é de processamento por quadro, não de ping.
+- Teste real pendente: comparar 1080p/60 e 720p/60 em dois dispositivos, observar bitrate aplicado, FPS enviado/recebido/exibido, perda, jitter, RTT e rota ICE.
+- Próximo passo: validar sintaxe e revisar o diff antes de qualquer integração à `main`.
