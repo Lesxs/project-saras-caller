@@ -314,7 +314,7 @@ Para cada mudança relevante que for proposta para integração:
 - Próximo passo: validar sintaxe e usar as métricas de rota em teste real para decidir se há um problema de NAT/rota ou de desempenho de codificação.
 
 ### 2026-12-13 — Controle de bitrate pela estimativa de banda WebRTC
-- Estado: implementado na branch `perf/adaptive-frame-budget`; validação sintática pendente; teste real em duas redes pendente.
+- Estado: implementado na branch `perf/adaptive-frame-budget`; validação sintática concluída; teste real em duas redes pendente.
 - Objetivo: proteger a fluidez de 60 FPS sem enviar continuamente acima da capacidade estimada da rota.
 - Mudanças:
   - Suaviza a estimativa `availableOutgoingBitrate` com média móvel exponencial (65% da amostra anterior e 35% da nova) para reduzir oscilações.
@@ -327,7 +327,7 @@ Para cada mudança relevante que for proposta para integração:
 - Escopo preservado: não adiciona TURN pago, não troca PeerJS, ntfy, STUN, codecs nem a arquitetura P2P; não força um codec ou encoder físico.
 - Limitações: `availableOutgoingBitrate` é uma estimativa do navegador e pode não existir em algumas implementações. RTT alto isoladamente não prova congestionamento; é usado como sinal conservador em conjunto com as demais métricas. A meta de 16 ms é de processamento por quadro, não de ping.
 - Teste real pendente: comparar 1080p/60 e 720p/60 em dois dispositivos, observar bitrate aplicado, FPS enviado/recebido/exibido, perda, jitter, RTT e rota ICE.
-- Próximo passo: validar sintaxe e revisar o diff antes de qualquer integração à `main`.
+- Próximo passo: revisar o diff e executar teste real em duas redes antes de qualquer integração à `main`.
 - Complemento: a adaptação também considera o FPS efetivamente apresentado no elemento de vídeo do espectador quando a API `getVideoPlaybackQuality()` está disponível; essa métrica ajuda a separar recepção/decodificação de apresentação.
 - O teto de bitrate é reaplicado quando a estimativa suavizada de banda muda pelo menos 15%, evitando chamadas de `setParameters()` em toda amostra.
 - Complemento de diagnóstico: calcula o atraso médio de enfileiramento de pacotes no transmissor a partir de `totalPacketSendDelay / packetsSent` por intervalo e registra `targetBitrate`, quando expostos pelo navegador. Atraso de fila acima de 50 ms também sinaliza pressão de rede.
