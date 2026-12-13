@@ -330,3 +330,4 @@ Para cada mudança relevante que for proposta para integração:
 - Próximo passo: validar sintaxe e revisar o diff antes de qualquer integração à `main`.
 - Complemento: a adaptação também considera o FPS efetivamente apresentado no elemento de vídeo do espectador quando a API `getVideoPlaybackQuality()` está disponível; essa métrica ajuda a separar recepção/decodificação de apresentação.
 - O teto de bitrate é reaplicado quando a estimativa suavizada de banda muda pelo menos 15%, evitando chamadas de `setParameters()` em toda amostra.
+- Complemento de diagnóstico: calcula o atraso médio de enfileiramento de pacotes no transmissor a partir de `totalPacketSendDelay / packetsSent` por intervalo e registra `targetBitrate`, quando expostos pelo navegador. Atraso de fila acima de 50 ms também sinaliza pressão de rede.
