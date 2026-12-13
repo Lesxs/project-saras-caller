@@ -295,3 +295,20 @@ Para cada mudança relevante que for proposta para integração:
 - Limitações: o tempo de codificação é uma métrica exposta pelo navegador e não mede todo o tempo de captura, rede, decodificação ou apresentação. A meta de 16,67 ms refere-se ao orçamento de cada quadro, não ao RTT da internet.
 - Reversão: reverter o commit desta branch restaura os limiares e o intervalo anteriores.
 - Próximo passo: validar sintaxe, revisar o diff e executar teste real antes de integrar à `main`.
+
+
+### 2026-12-12 — Diagnóstico da rota ICE da mídia
+- Estado: implementado na branch `perf/adaptive-frame-budget`; validação sintática pendente nesta etapa; teste real pendente.
+- Objetivo: identificar se vídeo/áudio estão usando rota host, srflx (STUN) ou relay e correlacionar isso com RTT, jitter e FPS.
+- Evidência: a instrumentação ICE anterior observava principalmente o canal de controle PeerJS; as métricas de mídia já consultavam o par ICE, mas não registravam o tipo de candidato selecionado nem os estados ICE da PeerConnection de mídia.
+- Mudanças:
+  - Registra `connectionState` e `iceConnectionState` da conexão de mídia no transmissor e espectador.
+  - Identifica tipo de candidato local/remoto, protocolo e se a rota selecionada usa relay, sem registrar IPs, portas, candidatos completos ou credenciais.
+  - Adiciona amostras de mídia no relatório do espectador com FPS recebido/decodificado/exibido, RTT, jitter, perda, codec e decoder.
+  - Prefere o par marcado como `selected`, mantendo fallback para par nomeado/sucedido em navegadores que não expõem esse campo.
+- Escopo preservado: nenhuma alteração nos servidores ICE, PeerJS, ntfy, captura, codec, bitrate, áudio ou transporte.
+- Validação automática: pendente nesta etapa.
+- Teste real: pendente; comparar relatório do transmissor e espectador na mesma sessão.
+- Limitação: STUN ajuda a descobrir rotas, mas não garante conectividade em todas as combinações de NAT/firewall. Sem TURN, algumas redes restritas podem não formar uma rota P2P; não será adicionado serviço pago ou credencial fictícia.
+- Reversão: reverter o commit desta branch remove a telemetria adicional sem mudar o transporte.
+- Próximo passo: validar sintaxe e usar as métricas de rota em teste real para decidir se há um problema de NAT/rota ou de desempenho de codificação.
