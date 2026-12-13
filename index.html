@@ -1216,8 +1216,16 @@ async function stats() {
         if (st.type === 'outbound-rtp' && st.kind === 'video') o = st;
         else if (st.type === 'media-source' && st.kind === 'video') src = st;
         else if (st.type === 'codec') codecs[st.id] = st;
-        else if (st.type === 'candidate-pair' && st.nominated && st.state === 'succeeded' && (!cp || st.bytesSent > cp.bytesSent)) cp = st;
+        else if (st.type === 'candidate-pair' && (st.selected || st.nominated && st.state === 'succeeded') && (!cp || st.selected || st.bytesSent > cp.bytesSent)) cp = st;
       });
+      const localCandidate = cp && r.get(cp.localCandidateId);
+      const remoteCandidate = cp && r.get(cp.remoteCandidateId);
+      const route = cp ? {
+        localType: localCandidate && localCandidate.candidateType || 'unknown',
+        remoteType: remoteCandidate && remoteCandidate.candidateType || 'unknown',
+        protocol: localCandidate && localCandidate.protocol || 'unknown',
+        relay: !!(localCandidate && localCandidate.candidateType === 'relay' || remoteCandidate && remoteCandidate.candidateType === 'relay')
+      } : null;
       if (!o) continue;
       const now = { t: o.timestamp, cap: src ? (src.frames || 0) : 0, enc: o.framesEncoded || 0, snt: o.framesSent || 0, ms: o.totalEncodeTime || 0, b: o.bytesSent || 0 };
       const prev = senderStatsPrev.get(id);
@@ -1247,6 +1255,9 @@ async function stats() {
         rttMs: rtt || null,
         qualityLimitation: lim,
         framesNotEncodedEstimate: drop,
+        iceConnectionState: v.call.peerConnection.iceConnectionState || 'unknown',
+        connectionState: v.call.peerConnection.connectionState || 'unknown',
+        selectedRoute: route,
         encoder: o.encoderImplementation || null,
         codec: ((codecs[o.codecId] || {}).mimeType || null),
         remote: remote.recF !== undefined ? {
@@ -1283,8 +1294,16 @@ async function vstats() {
       if (s.type === 'inbound-rtp' && s.kind === 'video') i = s;
       else if (s.type === 'inbound-rtp' && s.kind === 'audio') a = s;
       else if (s.type === 'codec') codecs[s.id] = s;
-      else if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded' && (!cp || s.bytesReceived > cp.bytesReceived)) cp = s;
+      else if (s.type === 'candidate-pair' && (s.selected || s.nominated && s.state === 'succeeded') && (!cp || s.selected || s.bytesReceived > cp.bytesReceived)) cp = s;
     });
+    const localCandidate = cp && r.get(cp.localCandidateId);
+    const remoteCandidate = cp && r.get(cp.remoteCandidateId);
+    const route = cp ? {
+      localType: localCandidate && localCandidate.candidateType || 'unknown',
+      remoteType: remoteCandidate && remoteCandidate.candidateType || 'unknown',
+      protocol: localCandidate && localCandidate.protocol || 'unknown',
+      relay: !!(localCandidate && localCandidate.candidateType === 'relay' || remoteCandidate && remoteCandidate.candidateType === 'relay')
+    } : null;
     if (!i) return;
     const playbackQuality = $('v').getVideoPlaybackQuality ? $('v').getVideoPlaybackQuality() : null;
     const now = {
@@ -1309,6 +1328,20 @@ async function vstats() {
       const dropRate = dropDelta / Math.max(1, now.rec - vprev.rec);
       const rtt = cp && cp.currentRoundTripTime ? cp.currentRoundTripTime * 1000 : 0;
       const jitter = now.jitter;
+      diagEvent('VIEWER_MEDIA_SAMPLE', {
+        receivedFps: Number(recF.toFixed(2)),
+        decodedFps: Number(decF.toFixed(2)),
+        displayedFps: displayF === null ? null : Number(displayF.toFixed(2)),
+        rttMs: Number(rtt.toFixed(1)),
+        jitterMs: Number((jitter * 1000).toFixed(2)),
+        packetLossPercent: Number((lossRate * 100).toFixed(2)),
+        connectionState: vcall.peerConnection.connectionState || 'unknown',
+        iceConnectionState: vcall.peerConnection.iceConnectionState || 'unknown',
+        selectedRoute: route,
+        videoCodec: ((codecs[i.codecId] || {}).mimeType || null),
+        decoder: i.decoderImplementation || null,
+        audioJitterMs: Number((now.audioJitter * 1000).toFixed(2))
+      });
       const kbps = Math.round((now.bytes - vprev.bytes) * 8 / (now.t - vprev.t));
       const freezeDelta = Math.max(0, now.freezes - vprev.freezes); vfreezePending += freezeDelta;
       const audioActive = a && (now.audioPackets > (vprev.audioPackets || 0) || now.audioBytes > (vprev.audioBytes || 0));
