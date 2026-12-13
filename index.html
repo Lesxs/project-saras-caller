@@ -1132,6 +1132,7 @@ function adaptViewer(v, d) {
   const previousTier = v.tierIndex;
   const p = profiles[v.tierIndex];
   const recF = Math.max(0, +d.recF || 0), decF = Math.max(0, +d.decF || 0), loss = Math.max(0, +d.lossRate || 0);
+  const displayF = d.displayF == null ? null : Math.max(0, +d.displayF || 0);
   const drop = Math.max(0, +d.dropRate || 0), rtt = Math.max(0, +d.rtt || 0);
   const jitter = Math.max(0, +d.jitter || 0), freezes = Math.max(0, +d.freezes || 0);
   const local = v.localDiag || {};
@@ -1147,9 +1148,11 @@ function adaptViewer(v, d) {
   const bandwidthLimited = availableKbps > 0 && availableKbps < p.b * 1.12;
   const networkLimited = local.lim === 'bandwidth' || bandwidthLimited ||
     loss > 0.02 || rtt > 350 || jitter > 0.035;
-  const weak = cpuLimited || decF < p.f * 0.90 || recF < p.f * 0.90 || drop > 0.05 || networkLimited || freezes > 0;
+  const displayLimited = displayF !== null && displayF < p.f * 0.90;
+  const weak = cpuLimited || decF < p.f * 0.90 || recF < p.f * 0.90 || displayLimited || drop > 0.05 || networkLimited || freezes > 0;
   const encoderHealthy = !(local.encF > 0) || local.encMs < frameBudgetMs * 0.45;
-  const strong = decF >= p.f * 0.96 && recF >= p.f * 0.96 && loss < 0.012 && drop < 0.025 && (!rtt || rtt < 280) && jitter < 0.03 && freezes === 0 && encoderHealthy;
+  const displayHealthy = displayF === null || displayF >= p.f * 0.96;
+  const strong = decF >= p.f * 0.96 && recF >= p.f * 0.96 && displayHealthy && loss < 0.012 && drop < 0.025 && (!rtt || rtt < 280) && jitter < 0.03 && freezes === 0 && encoderHealthy;
   if (weak) {
     v.badSamples = (v.badSamples || 0) + 1; v.goodSamples = 0;
     if (v.badSamples >= 2 && v.tierIndex < profiles.length - 1) {
@@ -1260,6 +1263,13 @@ async function stats() {
         ? Math.round(previousAvail > 0 ? previousAvail * 0.65 + avail * 0.35 : avail)
         : previousAvail;
       v.localDiag = { capF, encF, sntF, encMs, lim, avail: smoothedAvail, rtt, kbps, powerEfficient: !!o.powerEfficientEncoder };
+      // Reaplica o teto quando a estimativa variar de forma relevante, sem
+      // chamar setParameters em toda amostra e provocar renegociação/oscilações.
+      const lastAppliedAvail = v.lastAppliedAvailKbps || 0;
+      if (smoothedAvail > 0 && (!lastAppliedAvail || Math.abs(smoothedAvail - lastAppliedAvail) / lastAppliedAvail >= 0.15)) {
+        v.lastAppliedAvailKbps = smoothedAvail;
+        applyBr(v.call);
+      }
       const remote = v.remoteStats || {};
       diagEvent('SENDER_SAMPLE', {
         viewerNumber,
