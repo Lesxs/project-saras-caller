@@ -1147,7 +1147,7 @@ function adaptViewer(v, d) {
   const availableKbps = Math.max(0, +local.avail || 0);
   const bandwidthLimited = availableKbps > 0 && availableKbps < p.b * 1.12;
   const networkLimited = local.lim === 'bandwidth' || bandwidthLimited ||
-    loss > 0.02 || rtt > 350 || jitter > 0.035;
+    (local.sendQueueDelayMs || 0) > 50 || loss > 0.02 || rtt > 350 || jitter > 0.035;
   const displayLimited = displayF !== null && displayF < p.f * 0.90;
   const weak = cpuLimited || decF < p.f * 0.90 || recF < p.f * 0.90 || displayLimited || drop > 0.05 || networkLimited || freezes > 0;
   const encoderHealthy = !(local.encF > 0) || local.encMs < frameBudgetMs * 0.45;
@@ -1160,8 +1160,9 @@ function adaptViewer(v, d) {
       diagEvent('ADAPTIVE_PROFILE_DOWN', {
         from: previousTier, to: v.tierIndex,
         reason: encodePressure ? 'encoder_frame_budget' : encoderStalled ? 'encoder_fps_gap' :
-          bandwidthLimited ? 'available_bandwidth' : loss > 0.02 ? 'packet_loss' :
-          jitter > 0.035 ? 'jitter' : rtt > 350 ? 'rtt' : 'receiver_fps_or_freeze',
+          bandwidthLimited ? 'available_bandwidth' : (local.sendQueueDelayMs || 0) > 50 ? 'sender_queue_delay' :
+          loss > 0.02 ? 'packet_loss' : jitter > 0.035 ? 'jitter' :
+          rtt > 350 ? 'rtt' : 'receiver_fps_or_freeze',
         frameBudgetMs: Number(frameBudgetMs.toFixed(2)),
         encodeMsPerFrame: Number((local.encMs || 0).toFixed(3)),
         encodeFps: Number((local.encF || 0).toFixed(2))
@@ -1243,13 +1244,20 @@ async function stats() {
         relay: !!(localCandidate && localCandidate.candidateType === 'relay' || remoteCandidate && remoteCandidate.candidateType === 'relay')
       } : null;
       if (!o) continue;
-      const now = { t: o.timestamp, cap: src ? (src.frames || 0) : 0, enc: o.framesEncoded || 0, snt: o.framesSent || 0, ms: o.totalEncodeTime || 0, b: o.bytesSent || 0 };
+      const now = {
+        t: o.timestamp, cap: src ? (src.frames || 0) : 0,
+        enc: o.framesEncoded || 0, snt: o.framesSent || 0,
+        ms: o.totalEncodeTime || 0, b: o.bytesSent || 0,
+        pkts: o.packetsSent || 0, sendDelay: o.totalPacketSendDelay || 0
+      };
       const prev = senderStatsPrev.get(id);
-      let capF = 0, encF = 0, sntF = 0, encMs = 0, kbps = 0, drop = 0;
+      let capF = 0, encF = 0, sntF = 0, encMs = 0, kbps = 0, drop = 0, sendQueueDelayMs = 0;
       if (prev) {
         const dt = Math.max(0.1, (now.t - prev.t) / 1000), de = now.enc - prev.enc, dc = now.cap - prev.cap;
         capF = src ? Math.max(0, dc / dt) : 0; encF = Math.max(0, de / dt); sntF = Math.max(0, (now.snt - prev.snt) / dt);
         drop = Math.max(0, dc - de); encMs = de > 0 ? (now.ms - prev.ms) / de * 1000 : 0;
+        const packetDelta = now.pkts - prev.pkts;
+        sendQueueDelayMs = packetDelta > 0 ? Math.max(0, (now.sendDelay - prev.sendDelay) / packetDelta * 1000) : 0;
         kbps = Math.round((now.b - prev.b) * 8 / (now.t - prev.t));
       }
       senderStatsPrev.set(id, now);
@@ -1262,7 +1270,7 @@ async function stats() {
       const smoothedAvail = avail > 0
         ? Math.round(previousAvail > 0 ? previousAvail * 0.65 + avail * 0.35 : avail)
         : previousAvail;
-      v.localDiag = { capF, encF, sntF, encMs, lim, avail: smoothedAvail, rtt, kbps, powerEfficient: !!o.powerEfficientEncoder };
+      v.localDiag = { capF, encF, sntF, encMs, sendQueueDelayMs, lim, avail: smoothedAvail, rtt, kbps, powerEfficient: !!o.powerEfficientEncoder };
       // Reaplica o teto quando a estimativa variar de forma relevante, sem
       // chamar setParameters em toda amostra e provocar renegociação/oscilações.
       const lastAppliedAvail = v.lastAppliedAvailKbps || 0;
@@ -1277,6 +1285,8 @@ async function stats() {
         encodedFps: Number(encF.toFixed(2)),
         sentFps: Number(sntF.toFixed(2)),
         encodeMsPerFrame: Number(encMs.toFixed(3)),
+        senderQueueDelayMsPerPacket: Number(sendQueueDelayMs.toFixed(2)),
+        targetBitrateKbps: o.targetBitrate ? Math.round(o.targetBitrate / 1000) : null,
         bitrateKbps: kbps,
         availableOutgoingKbps: smoothedAvail || null,
         appliedMaxBitrateKbps: v.appliedBitrateKbps || null,
