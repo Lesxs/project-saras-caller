@@ -275,3 +275,23 @@ Para cada mudança relevante que for proposta para integração:
 - Limitação: os ajustes tornam falhas observáveis e evitam espera indefinida nas etapas iniciais; não comprovam nem corrigem a causa raiz da falha PC ↔ Android.
 - Reversão: reverter o commit desta branch remove os timeouts e checkpoints sem alterar o motor de mídia.
 - Próximo passo: abrir PR para revisão e realizar teste real com os dois relatórios.
+
+
+### 2026-12-12 — Adaptação antecipada ao orçamento de quadro
+- Estado: implementado na branch `perf/adaptive-frame-budget`; validação sintática e teste real ainda pendentes.
+- Objetivo: reduzir quedas de FPS e acúmulo de atraso quando a codificação se aproxima do limite de tempo disponível por quadro.
+- Evidência: o transmissor já mede `totalEncodeTime` e `framesEncoded` via WebRTC `getStats()`, mas a adaptação anterior não usava diretamente o tempo médio de codificação por quadro.
+- Arquivos alterados: `index.html`, `docs/AUDITORIA-TECNICA.md`.
+- Mudanças:
+  - Calcula o orçamento de quadro a partir do perfil ativo (16,67 ms em 60 FPS; 33,33 ms em 30 FPS).
+  - Considera pressão de CPU/encoder quando o tempo médio de codificação atinge 75% do orçamento, antes de ultrapassar o prazo do quadro.
+  - Torna a detecção de perda de FPS/quadros descartados um pouco mais sensível.
+  - Exige seis amostras boas para subir a qualidade, reduzindo oscilações entre perfis.
+  - Envia as métricas de adaptação do espectador a cada 2 segundos em vez de 3,5 segundos.
+  - Registra no relatório quando a redução ocorreu por pressão no orçamento do encoder.
+- Escopo preservado: PeerJS, sinalização ntfy, ICE/STUN, captura, codecs, áudio, transporte WebRTC e bitrate máximo não foram substituídos.
+- Validação automática: pendente nesta etapa.
+- Teste real: pendente em dois dispositivos, com comparação dos relatórios antes/depois em 1080p/60 FPS e 720p/60 FPS.
+- Limitações: o tempo de codificação é uma métrica exposta pelo navegador e não mede todo o tempo de captura, rede, decodificação ou apresentação. A meta de 16,67 ms refere-se ao orçamento de cada quadro, não ao RTT da internet.
+- Reversão: reverter o commit desta branch restaura os limiares e o intervalo anteriores.
+- Próximo passo: validar sintaxe, revisar o diff e executar teste real antes de integrar à `main`.
