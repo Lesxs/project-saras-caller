@@ -579,6 +579,7 @@ function watchViewerTracks(mediaStream) {
 }
 const pend = new Map(), viewers = new Map(), lives = new Map();
 let livePublishInFlight = false, liveDirectoryWarning = false;
+let liveRetryTimer = null, liveRetryAttempt = 0, ntfyBlockedUntil = 0;
 async function post(o) {
   try {
     const response = await fetch(NTFY + topic, {
@@ -587,48 +588,74 @@ async function post(o) {
       cache: 'no-store',
       body: JSON.stringify(o)
     });
-    return { ok: response.ok, status: response.status };
+    const header = response.headers.get('Retry-After');
+    let retryAfterMs = 0;
+    if (header) {
+      const seconds = Number(header);
+      retryAfterMs = Number.isFinite(seconds) && seconds > 0
+        ? seconds * 1000
+        : Math.max(0, Date.parse(header) - Date.now());
+    }
+    return { ok: response.ok, status: response.status, retryAfterMs };
   } catch (e) {
-    return { ok: false, status: 0 };
+    return { ok: false, status: 0, retryAfterMs: 0 };
   }
 }
+function scheduleLiveRetry(id, requestedDelay = 0) {
+  clearTimeout(liveRetryTimer);
+  if (!stream || myId !== id || !topic) return;
+  const backoff = Math.min(300000, 15000 * Math.pow(2, Math.min(liveRetryAttempt++, 5)));
+  const jitter = Math.round(Math.random() * Math.min(10000, backoff * 0.2));
+  const delay = Math.max(requestedDelay, backoff + jitter, ntfyBlockedUntil - Date.now(), 1000);
+  liveRetryTimer = setTimeout(() => {
+    liveRetryTimer = null;
+    announceLive(id);
+  }, delay);
+  diagEvent('LIVE_RETRY_SCHEDULED', { delayMs: delay });
+}
 
-// Confirma o anúncio no ntfy antes de considerar a live publicada na lista.
-// Se a rede falhar, tenta novamente sem interromper a transmissão WebRTC.
+// Um único POST por ciclo: 429 nunca gera uma rajada de novas tentativas.
+// O Retry-After do servidor é respeitado; sem ele, usa backoff exponencial.
 async function announceLive(id) {
   if (livePublishInFlight || !stream || myId !== id || !topic) return;
+  if (Date.now() < ntfyBlockedUntil) {
+    scheduleLiveRetry(id, ntfyBlockedUntil - Date.now());
+    return;
+  }
   livePublishInFlight = true;
-  const delays = [0, 1200, 3000, 6000];
-  let result = { ok: false, status: 0 };
   try {
-    for (let attempt = 0; attempt < delays.length; attempt++) {
-      if (!stream || myId !== id || !topic) return;
-      if (delays[attempt]) await new Promise(resolve => setTimeout(resolve, delays[attempt]));
-      if (!stream || myId !== id || !topic) return;
-      const publishStarted = performance.now();
-      result = await post({
-        t: 'on', id,
-        name: $('nick').value.trim().slice(0, 20) || 'Streamer',
-        visibility: liveVisibility
-      });
-      diagEvent('LIVE_ANNOUNCE_RESULT', { attempt: attempt + 1, ok: result.ok, status: result.status, durationMs: Number((performance.now() - publishStarted).toFixed(1)) });
-      // Se a transmissão terminou enquanto o pedido estava em trânsito,
-      // envia "off" novamente para impedir que um anúncio atrasado ressuscite a live.
-      if (!stream || myId !== id || !topic) {
-        await post({ t: 'off', id });
-        return;
-      }
-      if (result.ok) {
-        if (liveDirectoryWarning && myId === id) say('');
-        liveDirectoryWarning = false;
-        return;
-      }
+    const publishStarted = performance.now();
+    const result = await post({
+      t: 'on', id,
+      name: $('nick').value.trim().slice(0, 20) || 'Streamer',
+      visibility: liveVisibility
+    });
+    diagEvent('LIVE_ANNOUNCE_RESULT', {
+      ok: result.ok, status: result.status,
+      retryAfterMs: result.retryAfterMs || null,
+      durationMs: Number((performance.now() - publishStarted).toFixed(1))
+    });
+    if (!stream || myId !== id || !topic) return;
+    if (result.ok) {
+      liveRetryAttempt = 0;
+      ntfyBlockedUntil = 0;
+      clearTimeout(liveRetryTimer); liveRetryTimer = null;
+      if (liveDirectoryWarning) say('');
+      liveDirectoryWarning = false;
+      return;
     }
-    if (myId === id && stream) {
+    if (result.status === 429) {
+      const wait = result.retryAfterMs || Math.min(300000, 60000 * Math.pow(2, Math.min(liveRetryAttempt, 3)));
+      ntfyBlockedUntil = Date.now() + wait;
       liveDirectoryWarning = true;
-      const reason = result.status ? 'HTTP ' + result.status : 'falha de rede/CORS';
-      say('A transmissão está ativa, mas não foi possível publicá-la na lista do grupo (' + reason + '). O site tentará novamente automaticamente.', true);
+      say('A transmissão continua ativa, mas a lista do grupo atingiu o limite temporário do serviço de sinalização. Nova tentativa em ' + Math.ceil(wait / 1000) + ' s.', true);
+      scheduleLiveRetry(id, wait);
+      return;
     }
+    liveDirectoryWarning = true;
+    const reason = result.status ? 'HTTP ' + result.status : 'falha de rede/CORS';
+    say('A transmissão está ativa, mas a lista do grupo não pôde ser atualizada (' + reason + '). Nova tentativa automática programada.', true);
+    scheduleLiveRetry(id, result.retryAfterMs || 0);
   } finally {
     livePublishInFlight = false;
   }
@@ -655,7 +682,7 @@ function subscribe() {
   if (es) es.close();
   clearInterval(liveExpiryTimer);
   lives.clear(); drawLives();
-  es = new EventSource(NTFY + topic + '/sse?since=12h');
+  es = new EventSource(NTFY + topic + '/sse?since=5m');
   let lastSseErrorState = -1;
   es.onopen = () => { lastSseErrorState = -1; diagEvent('DIRECTORY_SSE_OPEN', { readyState: es.readyState }); };
   es.onerror = () => {
@@ -674,7 +701,7 @@ function subscribe() {
       // O histórico do ntfy pode conter anúncios de lives encerradas sem evento "off".
       if (d.t === 'on' && d.id !== myId) {
         if (!at) reason = 'missing_timestamp';
-        else if (ageSeconds > 80) reason = 'stale_announcement';
+        else if (ageSeconds > 150) reason = 'stale_announcement';
         else {
           lives.set(d.id, { name: String(d.name || 'Live').slice(0, 20), visibility: d.visibility === 'public' ? 'public' : 'private', at });
           accepted = true; reason = 'live_added';
@@ -687,7 +714,7 @@ function subscribe() {
   };
   liveExpiryTimer = setInterval(() => {
     let changed = false;
-    lives.forEach((l, id) => { if (Date.now() - l.at > 80000) { lives.delete(id); changed = true; } });
+    lives.forEach((l, id) => { if (Date.now() - l.at > 150000) { lives.delete(id); changed = true; } });
     if (changed) drawLives();
   }, 15000);
 }
@@ -708,6 +735,8 @@ function leaveGroup() {
   if (sessionDiag && sessionDiag.context === 'directory') diagFinish('left_group');
   if (es) es.close();
   clearInterval(liveExpiryTimer); liveExpiryTimer = null;
+  clearInterval(liveHeartbeatTimer); liveHeartbeatTimer = null;
+  clearTimeout(liveRetryTimer); liveRetryTimer = null; liveRetryAttempt = 0; ntfyBlockedUntil = 0;
   grp = topic = null; try { localStorage.removeItem('grp'); } catch (e) {}
   $('gon').classList.add('hide'); $('gin').classList.remove('hide'); $('app').classList.add('hide');
 }
@@ -794,7 +823,7 @@ async function start() {
     myId = id; lives.delete(id); drawLives();
     announceLive(id);
     clearInterval(liveHeartbeatTimer);
-    liveHeartbeatTimer = setInterval(() => { if (myId === id && stream && hp && !hp.destroyed) announceLive(id); }, 25000);
+    liveHeartbeatTimer = setInterval(() => { if (myId === id && stream && hp && !hp.destroyed) announceLive(id); }, 60000);
     $('visibility').disabled = true;
     $('live').classList.remove('hide'); tag('Ao vivo', 1);
     $('go').classList.add('hide'); $('stop').classList.remove('hide');
@@ -1081,13 +1110,27 @@ function accept(id) {
   p.conn.send({ t: 'ok' });
   p.conn.send({ t: 'pos', pos: $('hpos').value });
   sendCam(id);
-  let recoveryNotified = false;
+  let recoveryNotified = false, disconnectTimer = null;
   if (call.peerConnection) call.peerConnection.addEventListener('connectionstatechange', () => {
     applyBr(call);
     const state = call.peerConnection.connectionState;
     diagEvent('WEBRTC_CONNECTION_STATE', { state });
-    if (state === 'connected') recoveryNotified = false;
-    if ((state === 'failed' || state === 'closed') && !recoveryNotified) {
+    if (state === 'connected') {
+      recoveryNotified = false;
+      clearTimeout(disconnectTimer); disconnectTimer = null;
+    } else if (state === 'disconnected' && !disconnectTimer) {
+      // "disconnected" pode ser transitório; aguarda alguns segundos antes
+      // de pedir uma nova negociação para não reiniciar por uma oscilação curta.
+      disconnectTimer = setTimeout(() => {
+        disconnectTimer = null;
+        if (call.peerConnection && call.peerConnection.connectionState === 'disconnected' && !recoveryNotified) {
+          recoveryNotified = true;
+          diagEvent('WEBRTC_DISCONNECTED_TIMEOUT', { timeoutMs: 6000 });
+          try { p.conn.send({ t: 'reconnect' }); } catch (e) {}
+        }
+      }, 6000);
+    } else if ((state === 'failed' || state === 'closed') && !recoveryNotified) {
+      clearTimeout(disconnectTimer); disconnectTimer = null;
       recoveryNotified = true;
       try { p.conn.send({ t: 'reconnect' }); } catch (e) {}
     }
@@ -1132,23 +1175,46 @@ function adaptViewer(v, d) {
   const previousTier = v.tierIndex;
   const p = profiles[v.tierIndex];
   const recF = Math.max(0, +d.recF || 0), decF = Math.max(0, +d.decF || 0), loss = Math.max(0, +d.lossRate || 0);
+  const displayF = d.displayF == null ? null : Math.max(0, +d.displayF || 0);
   const drop = Math.max(0, +d.dropRate || 0), rtt = Math.max(0, +d.rtt || 0);
   const jitter = Math.max(0, +d.jitter || 0), freezes = Math.max(0, +d.freezes || 0);
   const local = v.localDiag || {};
-  const cpuLimited = local.lim === 'cpu' || (local.encF > 0 && local.capF > 0 && local.encF < local.capF * 0.88);
-  const networkLimited = local.lim === 'bandwidth' || loss > 0.035 || rtt > 450 || jitter > 0.055;
-  const weak = cpuLimited || decF < p.f * 0.84 || recF < p.f * 0.84 || drop > 0.12 || networkLimited || freezes > 0;
-  const strong = decF >= p.f * 0.94 && recF >= p.f * 0.94 && loss < 0.012 && drop < 0.035 && (!rtt || rtt < 280) && jitter < 0.03 && freezes === 0;
+  // 60 FPS dispõe de 16,67 ms por quadro. Reagir antes de consumir todo
+  // esse orçamento evita que a fila do encoder cresça e provoque atraso visível.
+  const frameBudgetMs = 1000 / Math.max(1, p.f || 60);
+  const encodePressure = local.encF > 0 && local.encMs >= frameBudgetMs * 0.75;
+  const encoderStalled = local.capF >= p.f * 0.80 && local.encF < p.f * 0.80;
+  const cpuLimited = local.lim === 'cpu' || encoderStalled ||
+    (local.encF > 0 && local.capF > 0 && local.encF < local.capF * 0.92) ||
+    encodePressure;
+  const availableKbps = Math.max(0, +local.avail || 0);
+  const bandwidthLimited = availableKbps > 0 && availableKbps < p.b * 1.12;
+  const networkLimited = local.lim === 'bandwidth' || bandwidthLimited ||
+    (local.sendQueueDelayMs || 0) > 50 || loss > 0.02 || rtt > 350 || jitter > 0.035;
+  const displayLimited = displayF !== null && displayF < p.f * 0.90;
+  const weak = cpuLimited || decF < p.f * 0.90 || recF < p.f * 0.90 || displayLimited || drop > 0.05 || networkLimited || freezes > 0;
+  const encoderHealthy = !(local.encF > 0) || local.encMs < frameBudgetMs * 0.45;
+  const displayHealthy = displayF === null || displayF >= p.f * 0.96;
+  const strong = decF >= p.f * 0.96 && recF >= p.f * 0.96 && displayHealthy && loss < 0.012 && drop < 0.025 && (!rtt || rtt < 280) && jitter < 0.03 && freezes === 0 && encoderHealthy;
   if (weak) {
     v.badSamples = (v.badSamples || 0) + 1; v.goodSamples = 0;
     if (v.badSamples >= 2 && v.tierIndex < profiles.length - 1) {
       v.tierIndex++; v.badSamples = 0;
-      diagEvent('ADAPTIVE_PROFILE_DOWN', { from: previousTier, to: v.tierIndex, reason: 'weak_receiver_or_network_sample' });
+      diagEvent('ADAPTIVE_PROFILE_DOWN', {
+        from: previousTier, to: v.tierIndex,
+        reason: encodePressure ? 'encoder_frame_budget' : encoderStalled ? 'encoder_fps_gap' :
+          bandwidthLimited ? 'available_bandwidth' : (local.sendQueueDelayMs || 0) > 50 ? 'sender_queue_delay' :
+          loss > 0.02 ? 'packet_loss' : jitter > 0.035 ? 'jitter' :
+          rtt > 350 ? 'rtt' : 'receiver_fps_or_freeze',
+        frameBudgetMs: Number(frameBudgetMs.toFixed(2)),
+        encodeMsPerFrame: Number((local.encMs || 0).toFixed(3)),
+        encodeFps: Number((local.encF || 0).toFixed(2))
+      });
       applyBr(v.call);
     }
   } else if (strong) {
     v.goodSamples = (v.goodSamples || 0) + 1; v.badSamples = 0;
-    if (v.goodSamples >= 4 && v.tierIndex > 0) {
+    if (v.goodSamples >= 6 && v.tierIndex > 0) {
       v.tierIndex--; v.goodSamples = 0;
       diagEvent('ADAPTIVE_PROFILE_UP', { from: previousTier, to: v.tierIndex, reason: 'stable_receiver_samples' });
       applyBr(v.call);
@@ -1168,7 +1234,13 @@ async function applyBr(call) {
     const p = s.getParameters();
     if (!p.encodings || !p.encodings.length) p.encodings = [{}];
     const e = p.encodings[0];
-    e.maxBitrate = Math.min(max, q.b || max) * 1000;
+    // Reserva margem para variações da estimativa de banda do congestion controller.
+    // Sem estimativa válida, mantém o teto do perfil e deixa o WebRTC controlar a taxa.
+    const availableKbps = v && v.localDiag ? (+v.localDiag.avail || 0) : 0;
+    const networkCapKbps = availableKbps > 0 ? Math.max(300, Math.floor(availableKbps * 0.82)) : max;
+    const targetBitrateKbps = Math.max(250, Math.min(max, q.b || max, networkCapKbps));
+    e.maxBitrate = targetBitrateKbps * 1000;
+    if (v) v.appliedBitrateKbps = targetBitrateKbps;
     e.scaleResolutionDownBy = q.h && capH > q.h ? capH / q.h : 1;
     if (q.f) e.maxFramerate = q.f; else delete e.maxFramerate;
     p.degradationPreference = $('prio').value === 'res' ? 'maintain-resolution' : 'maintain-framerate';
@@ -1204,16 +1276,31 @@ async function stats() {
         if (st.type === 'outbound-rtp' && st.kind === 'video') o = st;
         else if (st.type === 'media-source' && st.kind === 'video') src = st;
         else if (st.type === 'codec') codecs[st.id] = st;
-        else if (st.type === 'candidate-pair' && st.nominated && st.state === 'succeeded' && (!cp || st.bytesSent > cp.bytesSent)) cp = st;
+        else if (st.type === 'candidate-pair' && (st.selected || st.nominated && st.state === 'succeeded') && (!cp || st.selected || st.bytesSent > cp.bytesSent)) cp = st;
       });
+      const localCandidate = cp && r.get(cp.localCandidateId);
+      const remoteCandidate = cp && r.get(cp.remoteCandidateId);
+      const route = cp ? {
+        localType: localCandidate && localCandidate.candidateType || 'unknown',
+        remoteType: remoteCandidate && remoteCandidate.candidateType || 'unknown',
+        protocol: localCandidate && localCandidate.protocol || 'unknown',
+        relay: !!(localCandidate && localCandidate.candidateType === 'relay' || remoteCandidate && remoteCandidate.candidateType === 'relay')
+      } : null;
       if (!o) continue;
-      const now = { t: o.timestamp, cap: src ? (src.frames || 0) : 0, enc: o.framesEncoded || 0, snt: o.framesSent || 0, ms: o.totalEncodeTime || 0, b: o.bytesSent || 0 };
+      const now = {
+        t: o.timestamp, cap: src ? (src.frames || 0) : 0,
+        enc: o.framesEncoded || 0, snt: o.framesSent || 0,
+        ms: o.totalEncodeTime || 0, b: o.bytesSent || 0,
+        pkts: o.packetsSent || 0, sendDelay: o.totalPacketSendDelay || 0
+      };
       const prev = senderStatsPrev.get(id);
-      let capF = 0, encF = 0, sntF = 0, encMs = 0, kbps = 0, drop = 0;
+      let capF = 0, encF = 0, sntF = 0, encMs = 0, kbps = 0, drop = 0, sendQueueDelayMs = 0;
       if (prev) {
         const dt = Math.max(0.1, (now.t - prev.t) / 1000), de = now.enc - prev.enc, dc = now.cap - prev.cap;
         capF = src ? Math.max(0, dc / dt) : 0; encF = Math.max(0, de / dt); sntF = Math.max(0, (now.snt - prev.snt) / dt);
         drop = Math.max(0, dc - de); encMs = de > 0 ? (now.ms - prev.ms) / de * 1000 : 0;
+        const packetDelta = now.pkts - prev.pkts;
+        sendQueueDelayMs = packetDelta > 0 ? Math.max(0, (now.sendDelay - prev.sendDelay) / packetDelta * 1000) : 0;
         kbps = Math.round((now.b - prev.b) * 8 / (now.t - prev.t));
       }
       senderStatsPrev.set(id, now);
@@ -1222,7 +1309,18 @@ async function stats() {
       const avail = cp && cp.availableOutgoingBitrate ? Math.round(cp.availableOutgoingBitrate / 1000) : 0;
       const rtt = cp && cp.currentRoundTripTime ? Math.round(cp.currentRoundTripTime * 1000) : 0;
       const cod = ((codecs[o.codecId] || {}).mimeType || '?').replace('video/', '');
-      v.localDiag = { capF, encF, sntF, encMs, lim, avail, rtt, kbps, powerEfficient: !!o.powerEfficientEncoder };
+      const previousAvail = v.localDiag && v.localDiag.avail || 0;
+      const smoothedAvail = avail > 0
+        ? Math.round(previousAvail > 0 ? previousAvail * 0.65 + avail * 0.35 : avail)
+        : previousAvail;
+      v.localDiag = { capF, encF, sntF, encMs, sendQueueDelayMs, lim, avail: smoothedAvail, rtt, kbps, powerEfficient: !!o.powerEfficientEncoder };
+      // Reaplica o teto quando a estimativa variar de forma relevante, sem
+      // chamar setParameters em toda amostra e provocar renegociação/oscilações.
+      const lastAppliedAvail = v.lastAppliedAvailKbps || 0;
+      if (smoothedAvail > 0 && (!lastAppliedAvail || Math.abs(smoothedAvail - lastAppliedAvail) / lastAppliedAvail >= 0.15)) {
+        v.lastAppliedAvailKbps = smoothedAvail;
+        applyBr(v.call);
+      }
       const remote = v.remoteStats || {};
       diagEvent('SENDER_SAMPLE', {
         viewerNumber,
@@ -1230,11 +1328,17 @@ async function stats() {
         encodedFps: Number(encF.toFixed(2)),
         sentFps: Number(sntF.toFixed(2)),
         encodeMsPerFrame: Number(encMs.toFixed(3)),
+        senderQueueDelayMsPerPacket: Number(sendQueueDelayMs.toFixed(2)),
+        targetBitrateKbps: o.targetBitrate ? Math.round(o.targetBitrate / 1000) : null,
         bitrateKbps: kbps,
-        availableOutgoingKbps: avail || null,
+        availableOutgoingKbps: smoothedAvail || null,
+        appliedMaxBitrateKbps: v.appliedBitrateKbps || null,
         rttMs: rtt || null,
         qualityLimitation: lim,
         framesNotEncodedEstimate: drop,
+        iceConnectionState: v.call.peerConnection.iceConnectionState || 'unknown',
+        connectionState: v.call.peerConnection.connectionState || 'unknown',
+        selectedRoute: route,
         encoder: o.encoderImplementation || null,
         codec: ((codecs[o.codecId] || {}).mimeType || null),
         remote: remote.recF !== undefined ? {
@@ -1271,8 +1375,16 @@ async function vstats() {
       if (s.type === 'inbound-rtp' && s.kind === 'video') i = s;
       else if (s.type === 'inbound-rtp' && s.kind === 'audio') a = s;
       else if (s.type === 'codec') codecs[s.id] = s;
-      else if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded' && (!cp || s.bytesReceived > cp.bytesReceived)) cp = s;
+      else if (s.type === 'candidate-pair' && (s.selected || s.nominated && s.state === 'succeeded') && (!cp || s.selected || s.bytesReceived > cp.bytesReceived)) cp = s;
     });
+    const localCandidate = cp && r.get(cp.localCandidateId);
+    const remoteCandidate = cp && r.get(cp.remoteCandidateId);
+    const route = cp ? {
+      localType: localCandidate && localCandidate.candidateType || 'unknown',
+      remoteType: remoteCandidate && remoteCandidate.candidateType || 'unknown',
+      protocol: localCandidate && localCandidate.protocol || 'unknown',
+      relay: !!(localCandidate && localCandidate.candidateType === 'relay' || remoteCandidate && remoteCandidate.candidateType === 'relay')
+    } : null;
     if (!i) return;
     const playbackQuality = $('v').getVideoPlaybackQuality ? $('v').getVideoPlaybackQuality() : null;
     const now = {
@@ -1297,6 +1409,20 @@ async function vstats() {
       const dropRate = dropDelta / Math.max(1, now.rec - vprev.rec);
       const rtt = cp && cp.currentRoundTripTime ? cp.currentRoundTripTime * 1000 : 0;
       const jitter = now.jitter;
+      diagEvent('VIEWER_MEDIA_SAMPLE', {
+        receivedFps: Number(recF.toFixed(2)),
+        decodedFps: Number(decF.toFixed(2)),
+        displayedFps: displayF === null ? null : Number(displayF.toFixed(2)),
+        rttMs: Number(rtt.toFixed(1)),
+        jitterMs: Number((jitter * 1000).toFixed(2)),
+        packetLossPercent: Number((lossRate * 100).toFixed(2)),
+        connectionState: vcall.peerConnection.connectionState || 'unknown',
+        iceConnectionState: vcall.peerConnection.iceConnectionState || 'unknown',
+        selectedRoute: route,
+        videoCodec: ((codecs[i.codecId] || {}).mimeType || null),
+        decoder: i.decoderImplementation || null,
+        audioJitterMs: Number((now.audioJitter * 1000).toFixed(2))
+      });
       const kbps = Math.round((now.bytes - vprev.bytes) * 8 / (now.t - vprev.t));
       const freezeDelta = Math.max(0, now.freezes - vprev.freezes); vfreezePending += freezeDelta;
       const audioActive = a && (now.audioPackets > (vprev.audioPackets || 0) || now.audioBytes > (vprev.audioBytes || 0));
@@ -1317,7 +1443,7 @@ async function vstats() {
         `Perda ${(100 * lossRate).toFixed(1)}% · descarte ${(100 * dropRate).toFixed(1)}% · jitter ${Math.round(jitter * 1000)} ms · congelamentos ${now.freezes}\n` +
         `${((codecs[i.codecId] || {}).mimeType || '?').replace('video/', '')} · ${i.decoderImplementation || 'decoder não identificado'}${i.powerEfficientDecoder === true ? ' (GPU eficiente reportada)' : i.powerEfficientDecoder === false ? ' (GPU eficiente não reportada)' : ' (aceleração não informada)'} · RTT ${Math.round(rtt)} ms` +
         (a ? `\nÁudio: jitter ${Math.round(now.audioJitter * 1000)} ms · perda ${Math.max(0, now.audioLost)} pacotes` : '');
-      if (vconn && vconn.open && now.t - (vreportAt || 0) >= 3500) {
+      if (vconn && vconn.open && now.t - (vreportAt || 0) >= 2000) {
         vconn.send({ t: 'qstats', recF, decF, displayF, displayDropped, lossRate, dropRate, rtt, jitter, freezes: vfreezePending, audioJitter: now.audioJitter });
         vreportAt = now.t; vfreezePending = 0;
       }

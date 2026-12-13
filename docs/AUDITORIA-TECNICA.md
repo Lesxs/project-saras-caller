@@ -275,3 +275,60 @@ Para cada mudança relevante que for proposta para integração:
 - Limitação: os ajustes tornam falhas observáveis e evitam espera indefinida nas etapas iniciais; não comprovam nem corrigem a causa raiz da falha PC ↔ Android.
 - Reversão: reverter o commit desta branch remove os timeouts e checkpoints sem alterar o motor de mídia.
 - Próximo passo: abrir PR para revisão e realizar teste real com os dois relatórios.
+
+
+### 2026-12-12 — Adaptação antecipada ao orçamento de quadro
+- Estado: implementado na branch `perf/adaptive-frame-budget`; validação sintática e teste real ainda pendentes.
+- Objetivo: reduzir quedas de FPS e acúmulo de atraso quando a codificação se aproxima do limite de tempo disponível por quadro.
+- Evidência: o transmissor já mede `totalEncodeTime` e `framesEncoded` via WebRTC `getStats()`, mas a adaptação anterior não usava diretamente o tempo médio de codificação por quadro.
+- Arquivos alterados: `index.html`, `docs/AUDITORIA-TECNICA.md`.
+- Mudanças:
+  - Calcula o orçamento de quadro a partir do perfil ativo (16,67 ms em 60 FPS; 33,33 ms em 30 FPS).
+  - Considera pressão de CPU/encoder quando o tempo médio de codificação atinge 75% do orçamento, antes de ultrapassar o prazo do quadro.
+  - Torna a detecção de perda de FPS/quadros descartados um pouco mais sensível.
+  - Exige seis amostras boas para subir a qualidade, reduzindo oscilações entre perfis.
+  - Envia as métricas de adaptação do espectador a cada 2 segundos em vez de 3,5 segundos.
+  - Registra no relatório quando a redução ocorreu por pressão no orçamento do encoder.
+- Escopo preservado: PeerJS, sinalização ntfy, ICE/STUN, captura, codecs, áudio, transporte WebRTC e bitrate máximo não foram substituídos.
+- Validação automática: pendente nesta etapa.
+- Teste real: pendente em dois dispositivos, com comparação dos relatórios antes/depois em 1080p/60 FPS e 720p/60 FPS.
+- Limitações: o tempo de codificação é uma métrica exposta pelo navegador e não mede todo o tempo de captura, rede, decodificação ou apresentação. A meta de 16,67 ms refere-se ao orçamento de cada quadro, não ao RTT da internet.
+- Reversão: reverter o commit desta branch restaura os limiares e o intervalo anteriores.
+- Próximo passo: validar sintaxe, revisar o diff e executar teste real antes de integrar à `main`.
+
+
+### 2026-12-12 — Diagnóstico da rota ICE da mídia
+- Estado: implementado na branch `perf/adaptive-frame-budget`; validação sintática pendente nesta etapa; teste real pendente.
+- Objetivo: identificar se vídeo/áudio estão usando rota host, srflx (STUN) ou relay e correlacionar isso com RTT, jitter e FPS.
+- Evidência: a instrumentação ICE anterior observava principalmente o canal de controle PeerJS; as métricas de mídia já consultavam o par ICE, mas não registravam o tipo de candidato selecionado nem os estados ICE da PeerConnection de mídia.
+- Mudanças:
+  - Registra `connectionState` e `iceConnectionState` da conexão de mídia no transmissor e espectador.
+  - Identifica tipo de candidato local/remoto, protocolo e se a rota selecionada usa relay, sem registrar IPs, portas, candidatos completos ou credenciais.
+  - Adiciona amostras de mídia no relatório do espectador com FPS recebido/decodificado/exibido, RTT, jitter, perda, codec e decoder.
+  - Prefere o par marcado como `selected`, mantendo fallback para par nomeado/sucedido em navegadores que não expõem esse campo.
+- Escopo preservado: nenhuma alteração nos servidores ICE, PeerJS, ntfy, captura, codec, bitrate, áudio ou transporte.
+- Validação automática: pendente nesta etapa.
+- Teste real: pendente; comparar relatório do transmissor e espectador na mesma sessão.
+- Limitação: STUN ajuda a descobrir rotas, mas não garante conectividade em todas as combinações de NAT/firewall. Sem TURN, algumas redes restritas podem não formar uma rota P2P; não será adicionado serviço pago ou credencial fictícia.
+- Reversão: reverter o commit desta branch remove a telemetria adicional sem mudar o transporte.
+- Próximo passo: validar sintaxe e usar as métricas de rota em teste real para decidir se há um problema de NAT/rota ou de desempenho de codificação.
+
+### 2026-12-13 — Controle de bitrate pela estimativa de banda WebRTC
+- Estado: implementado na branch `perf/adaptive-frame-budget`; validação sintática concluída; teste real em duas redes pendente.
+- Objetivo: proteger a fluidez de 60 FPS sem enviar continuamente acima da capacidade estimada da rota.
+- Mudanças:
+  - Suaviza a estimativa `availableOutgoingBitrate` com média móvel exponencial (65% da amostra anterior e 35% da nova) para reduzir oscilações.
+  - Limita o teto de bitrate por espectador a 82% da banda de saída estimada, respeitando também o limite configurado e o perfil de resolução/FPS.
+  - Quando a estimativa não está disponível, preserva o teto do perfil e deixa o controle de congestionamento nativo do WebRTC atuar.
+  - Considera pressão de rede mais cedo: perda acima de 2%, jitter acima de 35 ms, RTT acima de 350 ms ou banda estimada abaixo do necessário para o perfil.
+  - Detecta lacuna de FPS entre captura e codificação e registra o motivo específico da redução de perfil.
+  - Registra a banda suavizada e o teto de bitrate aplicado por espectador.
+  - Mantém a preferência `maintain-framerate`: em congestionamento, a estratégia continua priorizando FPS e reduzindo resolução/bitrate antes de reduzir a taxa de quadros.
+- Escopo preservado: não adiciona TURN pago, não troca PeerJS, ntfy, STUN, codecs nem a arquitetura P2P; não força um codec ou encoder físico.
+- Limitações: `availableOutgoingBitrate` é uma estimativa do navegador e pode não existir em algumas implementações. RTT alto isoladamente não prova congestionamento; é usado como sinal conservador em conjunto com as demais métricas. A meta de 16 ms é de processamento por quadro, não de ping.
+- Teste real pendente: comparar 1080p/60 e 720p/60 em dois dispositivos, observar bitrate aplicado, FPS enviado/recebido/exibido, perda, jitter, RTT e rota ICE.
+- Próximo passo: revisar o diff e executar teste real em duas redes antes de qualquer integração à `main`.
+- Complemento: a adaptação também considera o FPS efetivamente apresentado no elemento de vídeo do espectador quando a API `getVideoPlaybackQuality()` está disponível; essa métrica ajuda a separar recepção/decodificação de apresentação.
+- O teto de bitrate é reaplicado quando a estimativa suavizada de banda muda pelo menos 15%, evitando chamadas de `setParameters()` em toda amostra.
+- Complemento de diagnóstico: calcula o atraso médio de enfileiramento de pacotes no transmissor a partir de `totalPacketSendDelay / packetsSent` por intervalo e registra `targetBitrate`, quando expostos pelo navegador. Atraso de fila acima de 50 ms também sinaliza pressão de rede.
+- Recuperação de conexão: no transmissor, um estado WebRTC `disconnected` persistente por 6 segundos agora solicita reconexão do espectador; se a conexão voltar a `connected`, o temporizador é cancelado. Estados `failed/closed` continuam acionando recuperação imediata. Isso evita reiniciar por oscilações curtas e reduz espera em desconexões persistentes.
