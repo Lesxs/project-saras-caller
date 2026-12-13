@@ -1081,13 +1081,27 @@ function accept(id) {
   p.conn.send({ t: 'ok' });
   p.conn.send({ t: 'pos', pos: $('hpos').value });
   sendCam(id);
-  let recoveryNotified = false;
+  let recoveryNotified = false, disconnectTimer = null;
   if (call.peerConnection) call.peerConnection.addEventListener('connectionstatechange', () => {
     applyBr(call);
     const state = call.peerConnection.connectionState;
     diagEvent('WEBRTC_CONNECTION_STATE', { state });
-    if (state === 'connected') recoveryNotified = false;
-    if ((state === 'failed' || state === 'closed') && !recoveryNotified) {
+    if (state === 'connected') {
+      recoveryNotified = false;
+      clearTimeout(disconnectTimer); disconnectTimer = null;
+    } else if (state === 'disconnected' && !disconnectTimer) {
+      // "disconnected" pode ser transitório; aguarda alguns segundos antes
+      // de pedir uma nova negociação para não reiniciar por uma oscilação curta.
+      disconnectTimer = setTimeout(() => {
+        disconnectTimer = null;
+        if (call.peerConnection && call.peerConnection.connectionState === 'disconnected' && !recoveryNotified) {
+          recoveryNotified = true;
+          diagEvent('WEBRTC_DISCONNECTED_TIMEOUT', { timeoutMs: 6000 });
+          try { p.conn.send({ t: 'reconnect' }); } catch (e) {}
+        }
+      }, 6000);
+    } else if ((state === 'failed' || state === 'closed') && !recoveryNotified) {
+      clearTimeout(disconnectTimer); disconnectTimer = null;
       recoveryNotified = true;
       try { p.conn.send({ t: 'reconnect' }); } catch (e) {}
     }
