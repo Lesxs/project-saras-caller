@@ -1135,20 +1135,32 @@ function adaptViewer(v, d) {
   const drop = Math.max(0, +d.dropRate || 0), rtt = Math.max(0, +d.rtt || 0);
   const jitter = Math.max(0, +d.jitter || 0), freezes = Math.max(0, +d.freezes || 0);
   const local = v.localDiag || {};
-  const cpuLimited = local.lim === 'cpu' || (local.encF > 0 && local.capF > 0 && local.encF < local.capF * 0.88);
+  // 60 FPS dispõe de 16,67 ms por quadro. Reagir antes de consumir todo
+  // esse orçamento evita que a fila do encoder cresça e provoque atraso visível.
+  const frameBudgetMs = 1000 / Math.max(1, p.f || 60);
+  const encodePressure = local.encF > 0 && local.encMs >= frameBudgetMs * 0.75;
+  const cpuLimited = local.lim === 'cpu' ||
+    (local.encF > 0 && local.capF > 0 && local.encF < local.capF * 0.92) ||
+    encodePressure;
   const networkLimited = local.lim === 'bandwidth' || loss > 0.035 || rtt > 450 || jitter > 0.055;
-  const weak = cpuLimited || decF < p.f * 0.84 || recF < p.f * 0.84 || drop > 0.12 || networkLimited || freezes > 0;
-  const strong = decF >= p.f * 0.94 && recF >= p.f * 0.94 && loss < 0.012 && drop < 0.035 && (!rtt || rtt < 280) && jitter < 0.03 && freezes === 0;
+  const weak = cpuLimited || decF < p.f * 0.90 || recF < p.f * 0.90 || drop > 0.08 || networkLimited || freezes > 0;
+  const encoderHealthy = !(local.encF > 0) || local.encMs < frameBudgetMs * 0.45;
+  const strong = decF >= p.f * 0.96 && recF >= p.f * 0.96 && loss < 0.012 && drop < 0.025 && (!rtt || rtt < 280) && jitter < 0.03 && freezes === 0 && encoderHealthy;
   if (weak) {
     v.badSamples = (v.badSamples || 0) + 1; v.goodSamples = 0;
     if (v.badSamples >= 2 && v.tierIndex < profiles.length - 1) {
       v.tierIndex++; v.badSamples = 0;
-      diagEvent('ADAPTIVE_PROFILE_DOWN', { from: previousTier, to: v.tierIndex, reason: 'weak_receiver_or_network_sample' });
+      diagEvent('ADAPTIVE_PROFILE_DOWN', {
+        from: previousTier, to: v.tierIndex, reason: encodePressure ? 'encoder_frame_budget' : 'weak_receiver_or_network_sample',
+        frameBudgetMs: Number(frameBudgetMs.toFixed(2)),
+        encodeMsPerFrame: Number((local.encMs || 0).toFixed(3)),
+        encodeFps: Number((local.encF || 0).toFixed(2))
+      });
       applyBr(v.call);
     }
   } else if (strong) {
     v.goodSamples = (v.goodSamples || 0) + 1; v.badSamples = 0;
-    if (v.goodSamples >= 4 && v.tierIndex > 0) {
+    if (v.goodSamples >= 6 && v.tierIndex > 0) {
       v.tierIndex--; v.goodSamples = 0;
       diagEvent('ADAPTIVE_PROFILE_UP', { from: previousTier, to: v.tierIndex, reason: 'stable_receiver_samples' });
       applyBr(v.call);
@@ -1317,7 +1329,7 @@ async function vstats() {
         `Perda ${(100 * lossRate).toFixed(1)}% · descarte ${(100 * dropRate).toFixed(1)}% · jitter ${Math.round(jitter * 1000)} ms · congelamentos ${now.freezes}\n` +
         `${((codecs[i.codecId] || {}).mimeType || '?').replace('video/', '')} · ${i.decoderImplementation || 'decoder não identificado'}${i.powerEfficientDecoder === true ? ' (GPU eficiente reportada)' : i.powerEfficientDecoder === false ? ' (GPU eficiente não reportada)' : ' (aceleração não informada)'} · RTT ${Math.round(rtt)} ms` +
         (a ? `\nÁudio: jitter ${Math.round(now.audioJitter * 1000)} ms · perda ${Math.max(0, now.audioLost)} pacotes` : '');
-      if (vconn && vconn.open && now.t - (vreportAt || 0) >= 3500) {
+      if (vconn && vconn.open && now.t - (vreportAt || 0) >= 2000) {
         vconn.send({ t: 'qstats', recF, decF, displayF, displayDropped, lossRate, dropRate, rtt, jitter, freezes: vfreezePending, audioJitter: now.audioJitter });
         vreportAt = now.t; vfreezePending = 0;
       }
