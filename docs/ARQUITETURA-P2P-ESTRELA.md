@@ -61,7 +61,7 @@ A lista redundante de STUN está preparada no branch `feat/p2p-star-stun-resilie
 - O botão **Enviar diagnóstico para análise** monta um relatório compacto com até 120 eventos recentes e o resumo do analista local.
 - O relatório compartilhado remove campos de identificação e credenciais, filtra URLs e endereços IP e limita o tamanho a 16 mil caracteres. O compartilhamento só ocorre após ação explícita do usuário, usando o menu nativo do dispositivo quando disponível ou cópia para a área de transferência.
 - Nenhum endpoint de coleta, API de IA, TURN ou SFU foi adicionado. O usuário escolhe compartilhar o texto com o ChatGPT.
-- A atualização do service worker usa o cache `tp-v6` para evitar servir a interface anterior.
+- A atualização do service worker usa o cache `tp-v7` para evitar servir a interface anterior.
 
 ## Validação pendente
 
