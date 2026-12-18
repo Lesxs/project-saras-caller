@@ -332,3 +332,74 @@ Para cada mudança relevante que for proposta para integração:
 - O teto de bitrate é reaplicado quando a estimativa suavizada de banda muda pelo menos 15%, evitando chamadas de `setParameters()` em toda amostra.
 - Complemento de diagnóstico: calcula o atraso médio de enfileiramento de pacotes no transmissor a partir de `totalPacketSendDelay / packetsSent` por intervalo e registra `targetBitrate`, quando expostos pelo navegador. Atraso de fila acima de 50 ms também sinaliza pressão de rede.
 - Recuperação de conexão: no transmissor, um estado WebRTC `disconnected` persistente por 6 segundos agora solicita reconexão do espectador; se a conexão voltar a `connected`, o temporizador é cancelado. Estados `failed/closed` continuam acionando recuperação imediata. Isso evita reiniciar por oscilações curtas e reduz espera em desconexões persistentes.
+
+
+
+### 2026-12-17 — Perfis fixos de transmissão e atualização visual
+- Estado: implementado na branch de preparação P2P; validação sintática anterior concluída; teste real ainda pendente.
+- Objetivo: limitar as escolhas a 720p/1080p e 30/60 FPS, remover controles manuais de bitrate e melhorar a hierarquia visual.
+- Arquivos alterados: `index.html`, `sw.js`.
+- Mudanças:
+  - Removidas as opções 1440p, bitrate manual e prioridade manual.
+  - Mantidos somente 720p/1080p e 30/60 FPS.
+  - Tetos internos por perfil: 1080p60 = 6 Mbps; 1080p30 = 4,5 Mbps; 720p60 = 4 Mbps; 720p30 = 2,5 Mbps.
+  - A adaptação por espectador pode reduzir dentro dos perfis permitidos, sem cair abaixo de 720p.
+  - Cache do service worker atualizado.
+- Teste real: desktop↔desktop e desktop→Android ainda pendentes.
+
+### 2026-12-17 — Analista local de diagnóstico
+- Estado: primeira versão implementada; validação sintática anterior concluída; testes reais de transmissão pendentes.
+- Objetivo: identificar automaticamente sintomas comuns de falha e qualidade ruim sem exigir que o usuário copie relatórios técnicos.
+- Implementação:
+  - Painel "Analista inteligente S.A.R.A.S." dentro da interface.
+  - Análise heurística local, sem API externa, sem custo de IA e sem envio de logs a terceiros.
+  - Regras sobre estados WebRTC/ICE, erros de chamada, timeout de mídia, limitação por CPU/banda, perda de pacotes, RTT, congelamentos e gargalos de decodificação.
+  - Apresenta possíveis causas e próximas ações em linguagem simples.
+- Limitações: é um diagnóstico heurístico, não uma IA generativa nem prova definitiva da causa. As conclusões dependem das métricas expostas pelo navegador e precisam ser ajustadas com testes reais.
+
+### 2026-12-18 — P2P em estrela e redundância STUN
+- Decisão de arquitetura: manter PeerJS/WebRTC em topologia estrela. O transmissor abre uma conexão direta independente para cada espectador; os espectadores não retransmitem mídia entre si.
+- Transporte: P2P direto como única rota de mídia nesta etapa. Não há servidor de retransmissão de vídeo.
+- Descoberta ICE: configurados Cloudflare STUN e os endpoints públicos Google STUN 0–4 como fontes redundantes de candidatos.
+- Aplicação: a mesma configuração ICE é entregue ao PeerJS do transmissor e ao PeerJS usado para receber/visualizar; o WebRTC coleta candidatos conforme a disponibilidade de cada servidor.
+- Limitação fundamental: múltiplos STUN não substituem TURN e não garantem conexão em redes com NAT simétrico, UDP bloqueado ou firewalls restritivos. Nesses casos, a conexão pode falhar mesmo com vários STUN.
+- Custo e privacidade: nenhum serviço pago, cartão, credencial TURN ou retransmissão de mídia foi adicionado.
+- Validação automática desta alteração: pendente. Testar sintaxe, coleta ICE e conexão real em redes distintas antes de integrar à versão principal.
+- Teste de aceitação: desktop transmissor com dois ou mais espectadores, desktop↔desktop, desktop→Android (Android somente espectador), reconexão, áudio, vídeo e estabilidade em 720p/1080p a 30/60 FPS.
+
+
+### 2026-12-18 — Relatório compacto para compartilhamento com o ChatGPT
+- Estado: implementado na branch `feat/p2p-star-stun-resilience`; validação em navegador e teste real ainda pendentes.
+- Objetivo: permitir que o usuário compartilhe o diagnóstico da transmissão em uma única ação, sem precisar localizar/copiar logs extensos.
+- Mudanças em `index.html`:
+  - Botão renomeado para **Enviar diagnóstico para análise** e mantido visível durante a transmissão, permitindo compartilhar um relatório parcial sem encerrar a live.
+  - Em navegadores compatíveis, abre o compartilhamento nativo com o relatório; em caso de indisponibilidade, usa a área de transferência e fallback por textarea.
+  - Inclui o resumo do analista local e até 120 eventos técnicos recentes, com limite total de 16 mil caracteres para caber facilmente em uma mensagem do ChatGPT.
+  - Aplica filtro reforçado de campos de identificação/credenciais e remove URLs, IPv4/IPv6 e identificadores longos do texto exportado.
+  - O analista também interpreta os estados de cada chamada de mídia no transmissor (`WEBRTC_CONNECTION_STATE` e `WEBRTC_DISCONNECTED_TIMEOUT`), além dos estados já monitorados no espectador. O relatório não é enviado automaticamente a nenhum servidor.
+  - Corrige a experiência de status para orientar o usuário a selecionar ChatGPT no menu de compartilhamento ou colar o texto na conversa.
+- Arquitetura confirmada no código: `new Peer(..., { config: RTC_CONFIG })` no transmissor e `new Peer({ config: RTC_CONFIG })` no espectador; o transmissor usa `hp.call(id, stream)` para abrir uma chamada WebRTC independente por espectador aprovado. Isso implementa a estrela P2P, sem retransmissão entre espectadores.
+- Cache PWA incrementado de `tp-v5` para `tp-v8`.
+- Privacidade: o compartilhamento é iniciado somente pelo clique do usuário; não foi adicionado endpoint remoto, telemetria externa ou serviço pago. O filtro reduz dados sensíveis, mas deve ser conferido com relatórios reais antes de tratar a saída como prova formal de anonimização.
+- Validação pendente: compilar scripts inline, testar Web Share/clipboard em desktop e Android, conferir o tamanho do relatório e executar testes reais de transmissão em duas ou mais redes.
+- Nenhum merge, deploy ou publicação realizado.
+
+
+### 2026-12-18 — Instrumentação de captura e encoder para estabilidade de 60 FPS
+- Estado: implementado no branch `feat/p2p-star-stun-resilience`; scripts inline validados; teste real pendente.
+- O evento `CAPTURE_READY` registra FPS solicitado, FPS efetivo informado pela track, dimensões e limites/capacidades quando disponíveis.
+- `SENDER_SAMPLE` separa FPS por deltas de contadores, FPS de `media-source`, FPS codificado por delta e FPS informado por `outbound-rtp`; registra duração da janela, quadros codificados e descartes do encoder quando expostos.
+- A métrica `encodeMsPerFrameWindowAverage` é explicitamente uma média da janela entre amostras, não p95/p99.
+- O analista local aponta possível limitação na captura ou no encoder a partir da comparação dessas métricas.
+- Estratégia preservada: perfis FPS-first, `maintain-framerate`, bitrate adaptativo por espectador; sem quadros artificiais, TURN, SFU ou retransmissão.
+- Limitações: campos WebRTC variam por navegador; média de encode não mede p95/p99 nem a fila interna completa. A causa final exige comparar relatórios de transmissor e espectador.
+- Teste real pendente: desktop↔desktop em 1080p60/720p60, comparação RX 6700 XT/RTX 4070, múltiplos espectadores e desktop→Android (watch-only).
+- Nenhum merge, deploy ou publicação realizado.
+
+
+### 2026-12-18 — Proteção contra redução inútil quando a captura é a origem do limite
+- Estado: implementado no branch `feat/p2p-star-stun-resilience`; scripts inline validados; teste real pendente.
+- Quando as métricas indicam que a própria captura está entregando menos de 85% da taxa-alvo e a codificação acompanha essa taxa baixa, o adaptador segura o perfil atual em vez de reduzir resolução/bitrate sem possibilidade de recuperar quadros.
+- O evento `ADAPTIVE_HOLD_SOURCE_LIMITED` registra FPS-alvo, FPS de captura e FPS codificado. O analista local apresenta uma hipótese de limitação na origem e orienta verificar FPS do jogo, modo de tela, compositor e superfície capturada.
+- A proteção é heurística e só atua quando há amostras positivas de captura e codificação; não prova a causa nem força a origem a produzir 60 FPS.
+- Teste real pendente para confirmar que não impede uma redução útil quando houver gargalo simultâneo de CPU/rede.

@@ -198,6 +198,41 @@ button:disabled,select:disabled,input:disabled{opacity:.55;cursor:not-allowed}
 .mobile-viewer #diagtools{align-items:start}
 
 
+
+/* Refresh visual: hierarquia mais clara, cards consistentes e melhor leitura em telas pequenas. */
+:root{--bg:#080d1c;--pn:rgba(19,27,49,.88);--in:rgba(7,12,25,.82);--ln:rgba(115,139,190,.22);--ac:#7187ff;--ac2:#586de0;--mut:#a8b4d0;--card-shadow:0 18px 44px rgba(0,0,0,.24)}
+body{padding:clamp(12px,2.6vw,28px);font-size:15px}
+main{width:min(100%,1000px);gap:18px}
+header{border-radius:18px;border-color:rgba(135,157,220,.28);box-shadow:0 18px 50px rgba(0,0,0,.3)}
+header img{max-height:230px;object-fit:cover}
+.tag{top:14px;right:14px;padding:6px 13px;background:rgba(5,9,20,.76);backdrop-filter:blur(12px)}
+.fxbtn{top:14px;left:14px;padding:6px 13px;background:rgba(5,9,20,.76);backdrop-filter:blur(12px)}
+.box{padding:clamp(16px,2.4vw,22px);gap:15px;border-radius:16px;border-color:rgba(115,139,190,.2);background:linear-gradient(145deg,rgba(25,35,62,.94),rgba(13,20,39,.94));box-shadow:var(--card-shadow)}
+.box>h2{font-size:14px;letter-spacing:.055em;text-transform:uppercase;color:#c3cdef}
+#msg{padding:0 4px}
+.settings-grid{gap:14px}
+.settings-grid label{gap:7px;color:#b9c4df;font-weight:550}
+.settings-grid select,.settings-grid input:not([type=hidden]),select,input:not([type=hidden]){min-height:44px;border-radius:10px;border-color:rgba(130,151,205,.25);background:rgba(5,10,23,.72)}
+button{min-height:42px;border-radius:10px;padding:9px 16px;box-shadow:0 5px 14px rgba(0,0,0,.12);transition:transform .14s ease,background .14s ease,border-color .14s ease}
+button:hover{transform:translateY(-1px)}
+button.sec{background:rgba(9,15,31,.45);border-color:rgba(130,151,205,.26)}
+button.bad{box-shadow:0 6px 18px rgba(242,63,67,.16)}
+.settings-disclosure{border-radius:12px;border-color:rgba(115,139,190,.2);background:rgba(5,10,23,.28)}
+.settings-disclosure>summary{padding:14px 16px;font-size:13px}
+.primary-settings{grid-template-columns:repeat(2,minmax(0,1fr))}
+.stream-actions{padding-top:4px}
+.stream-actions button{min-height:48px}
+.info-panel,.list-panel{border-radius:12px}
+.list-panel{background:rgba(6,11,24,.35)}
+li{border-radius:10px;border-color:rgba(115,139,190,.16);background:rgba(5,10,23,.48)}
+#preview-wrap{max-width:720px}
+#pv{border-radius:14px;border-color:rgba(130,151,205,.22);box-shadow:0 12px 30px rgba(0,0,0,.22)}
+#stage{gap:10px}
+#vwrap{border:1px solid rgba(130,151,205,.2);border-radius:14px}
+.player-controls{border-radius:12px;background:rgba(14,21,40,.94)}
+@media(max-width:759px){body{padding:10px}main{gap:12px}header{border-radius:13px}header img{min-height:105px;object-fit:cover}.box{padding:15px;border-radius:13px}.primary-settings{grid-template-columns:repeat(2,minmax(0,1fr))}.settings-grid{gap:11px}.tag,.fxbtn{top:8px;padding:5px 9px;font-size:10px}.stream-actions button{min-width:0}}
+@media(max-width:390px){.primary-settings{grid-template-columns:1fr}.settings-grid{grid-template-columns:1fr}}
+
 </style>
 </head>
 <body>
@@ -237,22 +272,18 @@ button:disabled,select:disabled,input:disabled{opacity:.55;cursor:not-allowed}
       <h2>Transmitir</h2>
       <div class="settings-grid primary-settings">
         <label>Resolução
-          <select id="res"><option value="720">720p</option><option value="1080" selected>1080p</option><option value="1440">1440p (2K)</option></select>
+          <select id="res"><option value="720">720p</option><option value="1080" selected>1080p</option></select>
         </label>
-        <label>FPS
-          <select id="fps"><option value="30">30</option><option value="60" selected>60</option></select>
+        <label>Taxa de quadros
+          <select id="fps"><option value="30">30 FPS</option><option value="60" selected>60 FPS</option></select>
         </label>
-        <label>Bitrate (kbps)
-          <input id="br" type="number" min="500" max="30000" step="500" value="6000">
-        </label>
-        <label>Prioridade
-          <select id="prio"><option value="fps" selected>Fluidez (FPS)</option><option value="res">Nitidez (resolução)</option></select>
-        </label>
+        <input id="br" type="hidden" value="6000">
+        <input id="prio" type="hidden" value="fps">
         <label>Privacidade da live
           <select id="visibility"><option value="private" selected>Privada · aprovar entrada</option><option value="public">Pública · entrada automática</option></select>
         </label>
       </div>
-      <p class="mut helper-text">Na live pública, qualquer participante com o código deste grupo pode entrar automaticamente. Na privada, você aprova cada solicitação.</p>
+      <p class="mut helper-text">Bitrate gerenciado automaticamente pelo S.A.R.A.S. A qualidade é ajustada dentro dos perfis permitidos, sem controles manuais. Na live pública, participantes do grupo entram automaticamente; na privada, você aprova cada solicitação.</p>
 
       <details class="settings-disclosure">
         <summary>Configurações avançadas</summary>
@@ -292,7 +323,7 @@ button:disabled,select:disabled,input:disabled{opacity:.55;cursor:not-allowed}
         <button id="go">Iniciar transmissão</button>
         <button id="stop" class="bad hide">Parar transmissão</button>
       </div>
-      <p class="mut helper-text">Escolha a tela ou janela e marque “compartilhar áudio” para enviar o som. Resolução, FPS e bitrate podem ser mudados durante a transmissão.</p>
+      <p class="mut helper-text">Escolha uma tela ou janela. Os únicos perfis disponíveis são 720p ou 1080p, em 30 ou 60 FPS. O bitrate é fixado pelo aplicativo e ajustado automaticamente para preservar a estabilidade.</p>
       <p id="hw" class="mut info-panel"></p>
 
       <div id="live" class="hide" style="display:grid;gap:12px">
@@ -318,8 +349,17 @@ button:disabled,select:disabled,input:disabled{opacity:.55;cursor:not-allowed}
     </div>
 
     <div id="diagtools" class="box action-row hide" aria-live="polite">
-      <button id="diagcopy" class="sec" type="button">Copiar relatório da sessão</button>
-      <span id="diagstatus" class="mut">O relatório inclui métricas e eventos técnicos, sem nomes ou identificadores dos participantes.</span>
+      <button id="diagcopy" class="sec" type="button">Enviar diagnóstico para análise</button>
+      <span id="diagstatus" class="mut">O relatório é compacto e remove identificadores, endereços e URLs antes do compartilhamento.</span>
+    </div>
+
+    <div id="ai-diagnostics" class="box" aria-live="polite">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h2>Analista inteligente S.A.R.A.S.</h2>
+        <span id="ai-health" class="mut">Monitor local pronto</span>
+      </div>
+      <p class="mut">Analisa a conexão e a qualidade em tempo real, identifica possíveis causas e sugere ações. Funciona no navegador, sem enviar logs ou usar serviços pagos de IA.</p>
+      <ul id="ai-findings"><li class="mut">Aguardando métricas da transmissão para iniciar a análise.</li></ul>
     </div>
 
     <div id="stage" class="hide">
@@ -329,12 +369,11 @@ button:disabled,select:disabled,input:disabled{opacity:.55;cursor:not-allowed}
         <input id="vol" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume"></div>
         <label class="player-quality">Qualidade
           <select id="q">
-            <option value="auto" selected>Automática (equilíbrio)</option>
-            <option value="0">Original (sem limite)</option>
-            <option value="720:60:3500">720p 60 fps</option>
-            <option value="720:30:2500">720p 30 fps</option>
-            <option value="480:30:1200">480p 30 fps</option>
-            <option value="360:30:600">360p 30 fps</option>
+            <option value="auto" selected>Automática (recomendado)</option>
+            <option value="1080:60:6000">1080p · 60 FPS</option>
+            <option value="1080:30:4500">1080p · 30 FPS</option>
+            <option value="720:60:4000">720p · 60 FPS</option>
+            <option value="720:30:2500">720p · 30 FPS</option>
           </select>
         </label>
         <button id="pip" class="sec">Mini player</button>
@@ -370,11 +409,15 @@ const say = (t, bad) => { $('msg').textContent = t || ''; $('msg').style.color =
 const tag = (t, on) => { $('tag').textContent = t; $('tag').classList.toggle('on', !!on); };
 const token = () => { const a = new Uint8Array(16); crypto.getRandomValues(a); return Array.from(a, b => b.toString(16).padStart(2, '0')).join(''); };
 const NTFY = 'https://ntfy.sh/';
-// STUN redundante melhora a descoberta de rotas; TURN não é incluído sem credenciais confiáveis.
+// P2P em estrela: cada espectador recebe uma conexão direta com o transmissor.
+// STUN só descobre rotas; não retransmite mídia. Sem TURN e sem serviços pagos.
 const RTC_CONFIG = { iceServers: [
   { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' }
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun3.l.google.com:19302' },
+  { urls: 'stun:stun4.l.google.com:19302' }
 ], iceCandidatePoolSize: 10 };
 let camBr = 900000, camH = 0, actx, alertTimer, titleTimer, alertBeeps = 0;
 const baseTitle = document.title;
@@ -392,6 +435,7 @@ const DIAG_MAX_CHARS = 180000;
 const DIAG_MAX_LINES = 1800;
 
 function diagEvent(event, data = {}) {
+  aiAnalyze(event, data);
   if (!sessionDiag) return;
   const elapsed = Math.max(0, performance.now() - sessionDiag.startedPerf);
   const line = `+${(elapsed / 1000).toFixed(2)}s ${event} ${JSON.stringify(data)}`;
@@ -486,7 +530,8 @@ function diagBuildReport(active = false) {
   return [
     'SARASCALE — RELATÓRIO TÉCNICO DE TRANSMISSÃO',
     'Formato: diagnóstico local; horários em ISO 8601; tempos relativos em segundos.',
-    'FPS de captura usa media-source.frames do WebRTC quando disponível; FPS exibido usa getVideoPlaybackQuality quando disponível.',
+    'FPS de captura usa media-source.frames e framesPerSecond quando disponíveis; FPS codificado usa outbound-rtp.framesPerSecond e deltas de framesEncoded; FPS exibido usa getVideoPlaybackQuality quando disponível.',
+    'encodeMsPerFrameWindowAverage é a média da janela entre amostras, não p95/p99. O relatório inclui a duração da janela e o número de quadros codificados.',
     'O navegador não expõe de forma padronizada os tempos internos de callback de captura, conversão, readback de GPU ou fila interna do encoder; esses valores não são estimados.',
     'STATS_SCHEDULER mede o intervalo do coletor getStats, não o callback interno de captura.',
     `Início: ${s.startedAt}`,
@@ -498,11 +543,109 @@ function diagBuildReport(active = false) {
   ].join('\n');
 }
 
+const aiFindings = new Map();
+let aiLastUpdate = 0;
+function aiReport(key, severity, title, detail, action) {
+  aiFindings.set(key, { severity, title, detail, action, at: new Date().toISOString() });
+  aiRender();
+}
+function aiResolve(key) { if (aiFindings.delete(key)) aiRender(); }
+function aiRender() {
+  const list = $('ai-findings');
+  if (!list) return;
+  list.replaceChildren();
+  const items = [...aiFindings.values()].slice(-6).reverse();
+  $('ai-health').textContent = sessionDiag ? 'Analisando transmissão' : (items.length ? 'Análise da última sessão' : 'Monitor local pronto');
+  if (!items.length) {
+    const li = document.createElement('li'); li.className = 'mut';
+    li.textContent = sessionDiag ? 'Nenhum problema relevante identificado até agora.' : 'Aguardando métricas da transmissão para iniciar a análise.';
+    list.append(li); return;
+  }
+  for (const item of items) {
+    const li = document.createElement('li');
+    li.style.display = 'grid'; li.style.gap = '3px'; li.style.alignItems = 'start';
+    const heading = document.createElement('strong');
+    heading.textContent = (item.severity === 'error' ? 'Falha provável · ' : item.severity === 'warn' ? 'Atenção · ' : 'Informação · ') + item.title;
+    heading.style.color = item.severity === 'error' ? 'var(--bad)' : item.severity === 'warn' ? '#e6b450' : 'var(--fg)';
+    const detail = document.createElement('span'); detail.className = 'mut'; detail.textContent = item.detail;
+    const action = document.createElement('span'); action.className = 'mut'; action.textContent = 'Próxima ação: ' + item.action;
+    li.append(heading, detail, action); list.append(li);
+  }
+}
+function aiAnalyze(event, data) {
+  if (!data || typeof data !== 'object') return;
+  if (event === 'SESSION_START') {
+    aiFindings.clear(); aiRender();
+    return;
+  }
+  if (event === 'VIEWER_WEBRTC_STATE') {
+    if (data.state === 'failed') aiReport('webrtc-failed','error','Conexão WebRTC falhou','A conexão de mídia entrou no estado failed. Pode ser bloqueio de rede, NAT restritivo ou rota ICE indisponível.','Tentar reconectar; se persistir, conferir a coleta ICE e testar outra rede se a rota direta continuar falhando.');
+    else if (data.state === 'connected') aiResolve('webrtc-failed');
+    else if (data.state === 'disconnected') aiReport('webrtc-disconnected','warn','Conexão instável','O WebRTC perdeu conectividade temporariamente. Ainda pode se recuperar sem trocar de rota.','Aguardar a janela de recuperação automática antes de trocar de rota.');
+  }
+  if (event === 'WEBRTC_CONNECTION_STATE') {
+    if (data.state === 'failed') aiReport('sender-media-failed','error','Conexão de mídia do transmissor falhou','A chamada WebRTC individual de um espectador entrou em estado failed.','Verificar o estado ICE e a rota selecionada; tentar reconectar somente o espectador afetado.');
+    else if (data.state === 'connected') aiResolve('sender-media-failed');
+    else if (data.state === 'disconnected') aiReport('sender-media-disconnected','warn','Conexão de um espectador instável','A conexão direta do transmissor com um espectador perdeu conectividade temporariamente.','Aguardar a recuperação automática antes de reiniciar a transmissão inteira.');
+  }
+  if (event === 'WEBRTC_DISCONNECTED_TIMEOUT') {
+    aiReport('sender-media-timeout','warn','Conexão direta não se recuperou','A conexão de mídia permaneceu desconectada além da janela de recuperação.','Reconectar o espectador afetado e comparar os relatórios dos dois lados.');
+  }
+  if (event === 'VIEWER_CALL_ERROR' || event === 'VIEWER_PEER_ERROR') {
+    aiReport('call-error','error','Erro ao estabelecer a transmissão','O navegador informou erro na chamada ou no peer. A causa exata depende das métricas ICE e da negociação.','Tentar reconectar e verificar se a sinalização continua acessível.');
+  }
+  if (event === 'VIEWER_RETRY_EXHAUSTED' || event === 'VIEWER_PEER_DISCONNECTED') {
+    aiReport('retries-exhausted','error','Reconexão P2P não conseguiu estabilizar','O navegador esgotou tentativas ou perdeu o peer de sinalização. Isso indica que a conexão direta não estabilizou; STUN não consegue retransmitir mídia.','Verificar a sinalização, aguardar nova coleta ICE e tentar outra rede.');
+  }
+  if (event === 'SENDER_RTC_ICE_CANDIDATE_ERROR' || event === 'VIEWER_RTC_ICE_CANDIDATE_ERROR') {
+    aiReport('ice-candidate-error','warn','Erro ao descobrir rota de rede','O navegador encontrou erro ao coletar candidato ICE. Pode haver bloqueio de UDP, NAT ou restrição de rede.','Tentar outra rede; aguardar o diagnóstico ICE antes de concluir que P2P falhou.');
+  }
+  if (event === 'VIEWER_MEDIA_STREAM_TIMEOUT') {
+    aiReport('stream-timeout','warn','Vídeo demorou para chegar','A negociação não entregou o fluxo de mídia dentro do tempo esperado.','Verificar a rota de rede e tentar nova conexão.');
+  }
+  if (event === 'CAPTURE_READY') {
+    const requested = Number(data.requestedFrameRate || 0);
+    const actual = Number(data.frameRateReported || 0);
+    if (requested >= 55 && actual > 0 && actual < requested * 0.85) aiReport('capture-fps-low','warn','Captura abaixo da meta de FPS','O navegador informou uma taxa de captura menor que a solicitada. Isso ocorre antes da codificação e pode limitar toda a transmissão.','Testar outra superfície de captura e comparar a taxa informada com o FPS do jogo.');
+    else aiResolve('capture-fps-low');
+  }
+  if (event === 'SENDER_SAMPLE') {
+    const state = data.connectionState || data.iceConnectionState;
+    if (state === 'failed') aiReport('sender-ice-failed','error','Rota P2P indisponível','O transmissor reportou falha na conexão WebRTC.','Executar recuperação P2P; conferir os candidatos ICE coletados pelos servidores STUN.');
+    else if (state === 'connected' || state === 'completed') aiResolve('sender-ice-failed');
+    const capFps = Number(data.captureFps || 0), encFps = Number(data.encodedFps || 0);
+    const encodeMs = Number(data.encodeMsPerFrameWindowAverage || 0);
+    const targetFps = Number($('fps') && $('fps').value || 60);
+    if (capFps > 0 && capFps < targetFps * 0.85 && encFps > 0 && encFps < targetFps * 0.90) aiReport('source-fps-limited','warn','Limite na captura de quadros','A origem está entregando menos quadros do que a meta. Reduzir resolução ou bitrate não cria quadros que não chegaram ao pipeline.','Verificar FPS do jogo, modo de tela, compositor e superfície capturada; comparar a prévia local com a captura reportada.');
+    else aiResolve('source-fps-limited');
+    if (data.qualityLimitation === 'cpu' || (capFps >= 45 && encFps > 0 && encFps < capFps * 0.85) || (encodeMs >= 12.5 && encFps >= 45)) aiReport('encoder-pressure','warn','Possível gargalo de codificação','A captura entrega mais quadros do que o encoder codifica, ou o navegador sinaliza limitação por CPU. O tempo informado é média da janela, não p95.','Priorizar 720p60 antes de reduzir para 30 FPS e comparar captura com codificação.');
+    else aiResolve('encoder-pressure');
+    if (data.qualityLimitation === 'bandwidth' || (data.availableOutgoingKbps && data.availableOutgoingKbps < 1800)) aiReport('sender-bandwidth','warn','Banda de envio insuficiente','A estimativa de banda disponível está baixa para manter a qualidade atual.','Manter adaptação automática e verificar a estabilidade da rede.');
+    else aiResolve('sender-bandwidth');
+    const remote = data.remote;
+    if (remote && remote.lossPercent >= 5) aiReport('remote-loss','warn','Perda de pacotes elevada','O espectador reportou perda de pelo menos 5% dos pacotes.','Verificar Wi-Fi, congestionamento e rota; observar se a perda persiste.');
+    else if (remote) aiResolve('remote-loss');
+    if (remote && remote.freezes > 0) aiReport('remote-freezes','warn','Travamentos detectados no espectador','A estatística do receptor registrou congelamentos de vídeo.','Comparar FPS recebido e decodificado; testar perfil 720p30 se continuar.');
+    else if (remote) aiResolve('remote-freezes');
+  }
+  if (event === 'VIEWER_MEDIA_SAMPLE') {
+    if (data.iceConnectionState === 'failed' || data.connectionState === 'failed') aiReport('viewer-ice-failed','error','Conexão do espectador falhou','O receptor reportou falha na conexão WebRTC.','Tentar reconectar; testar outra rede, pois STUN não contorna todo tipo de NAT/firewall.');
+    else if (data.connectionState === 'connected') aiResolve('viewer-ice-failed');
+    if (data.packetLossPercent >= 5) aiReport('viewer-loss','warn','Perda de pacotes no recebimento','O espectador está perdendo pacotes, o que pode causar artefatos ou congelamentos.','Observar a tendência e testar uma qualidade inferior se necessário.');
+    else aiResolve('viewer-loss');
+    if (data.rttMs >= 350) aiReport('viewer-rtt','warn','Latência de rede alta','O tempo de ida e volta está acima de 350 ms.','Verificar rota, Wi-Fi e congestionamento.');
+    else aiResolve('viewer-rtt');
+    if (data.decodedFps > 0 && data.receivedFps > 0 && data.decodedFps < data.receivedFps * 0.75) aiReport('viewer-decode','warn','Possível gargalo de decodificação','O receptor está decodificando bem menos quadros do que recebe.','Testar 720p ou 30 FPS e verificar carga do dispositivo.');
+    else aiResolve('viewer-decode');
+  }
+  aiLastUpdate = Date.now();
+}
+
 function diagBegin(context = 'transmitter') {
   sessionDiag = { context, startedAt: new Date().toISOString(), startedPerf: performance.now(), lines: [], chars: 0, dropped: 0 };
-  $('diagtools').classList.add('hide');
-  $('diagcopy').textContent = 'Copiar relatório da última transmissão';
-  $('diagstatus').textContent = context === 'directory' ? 'Diagnóstico da descoberta do grupo sendo coletado.' : 'Diagnóstico sendo coletado durante a transmissão.';
+  $('diagtools').classList.remove('hide');
+  $('diagcopy').textContent = 'Enviar diagnóstico para análise';
+  $('diagstatus').textContent = context === 'directory' ? 'Diagnóstico da descoberta em andamento. Você já pode compartilhar os eventos coletados.' : 'Diagnóstico em tempo real. Você pode compartilhar os erros mesmo antes de encerrar a transmissão.';
   diagEvent('SESSION_START', {
     requestedResolution: Number($('res').value),
     requestedFps: Number($('fps').value),
@@ -524,23 +667,116 @@ function diagFinish(reason) {
   sessionDiag = null;
   try { localStorage.setItem(DIAG_STORAGE_KEY, lastSessionReport); } catch (e) {}
   $('diagtools').classList.remove('hide');
-  $('diagcopy').textContent = context === 'directory' ? 'Copiar diagnóstico da descoberta' : 'Copiar relatório da última transmissão';
-  $('diagstatus').textContent = context === 'directory' ? 'Relatório de descoberta pronto. Copie para analisar o celular.' : 'Relatório pronto. Use o botão para copiar e enviar para análise.';
+  aiRender();
+  $('diagcopy').textContent = 'Enviar diagnóstico para análise';
+  $('diagstatus').textContent = context === 'directory' ? 'Relatório de descoberta pronto. Copie para analisar o celular.' : 'Relatório pronto. Use o botão para compartilhar com o ChatGPT ou copiar.';
+}
+
+function diagShareSanitize(value, key = '') {
+  const normalizedKey = String(key).replace(/([A-Z])/g, '_$1').toLowerCase();
+  if (/(^|_)(nick|peer|peer_id|room|room_id|topic|token|secret|password|authorization|credential|address|ip|url|sdp|candidate_id|username|email|id)(_|$)/i.test(normalizedKey)) return undefined;
+  if (Array.isArray(value)) return value.map(v => diagShareSanitize(v)).filter(v => v !== undefined);
+  if (value && typeof value === 'object') {
+    const clean = {};
+    for (const [k, v] of Object.entries(value)) {
+      const safe = diagShareSanitize(v, k);
+      if (safe !== undefined) clean[k] = safe;
+    }
+    return clean;
+  }
+  if (typeof value === 'string') {
+    return value
+      .replace(/https?:\/\/[^\s"'<>]+/gi, '[URL removida]')
+      .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[IP removido]')
+      .replace(/\b(?:[a-f0-9]{1,4}:){2,}[a-f0-9:]{0,}\b/gi, '[IPv6 removido]')
+      .replace(/\bsv[a-f0-9]{20,}\b/gi, '[ID removido]')
+      .replace(/\b[a-f0-9]{32,}\b/gi, '[identificador removido]')
+      .slice(0, 240);
+  }
+  return value;
+}
+
+function diagShareLine(line) {
+  const match = String(line).match(/^(\+\d+(?:\.\d+)?s) ([A-Z0-9_]+) (.*)$/);
+  if (!match) return String(line).slice(0, 240);
+  try {
+    const data = diagShareSanitize(JSON.parse(match[3]));
+    return match[1] + ' ' + match[2] + ' ' + JSON.stringify(data || {});
+  } catch (e) {
+    return match[1] + ' ' + match[2] + ' [detalhes omitidos por segurança]';
+  }
+}
+
+function diagBuildShareReport() {
+  let sourceLines = [], startedAt = 'não informado', context = 'não informado', dropped = 0;
+  if (sessionDiag) {
+    sourceLines = sessionDiag.lines.slice();
+    startedAt = sessionDiag.startedAt;
+    context = sessionDiag.context || 'transmitter';
+    dropped = sessionDiag.dropped;
+  } else if (lastSessionReport) {
+    const rows = lastSessionReport.split('\n');
+    const start = rows.find(x => x.startsWith('Início: '));
+    const ctx = rows.find(x => x.startsWith('Contexto: '));
+    const drop = rows.find(x => x.startsWith('Linhas descartadas'));
+    if (start) startedAt = start.slice(8);
+    if (ctx) context = ctx.slice(10);
+    if (drop) dropped = Number((drop.match(/:\s*(\d+)/) || [])[1] || 0);
+    const marker = rows.indexOf('--- EVENTOS E AMOSTRAS ---');
+    sourceLines = marker >= 0 ? rows.slice(marker + 1) : rows.slice(-120);
+  }
+  if (!sourceLines.length && !aiFindings.size) return '';
+  const findings = [...aiFindings.values()].slice(-6).reverse();
+  const summary = findings.length
+    ? findings.map(x => '- ' + x.severity.toUpperCase() + ': ' + x.title + ' — ' + x.detail + ' Próxima ação: ' + x.action).join('\n')
+    : '- O analista local não identificou uma falha conclusiva; confira os eventos técnicos abaixo.';
+  const recent = sourceLines.slice(-120).map(diagShareLine);
+  const header = [
+    'S.A.R.A.S. CALLER — DIAGNÓSTICO PARA ANÁLISE',
+    'Relatório compacto; gerado localmente. Nenhum dado foi enviado automaticamente.',
+    'Início: ' + startedAt,
+    'Contexto: ' + context,
+    'Eventos omitidos pelo limite interno: ' + dropped,
+    '',
+    'RESUMO DO ANALISTA LOCAL',
+    summary,
+    '',
+    'ÚLTIMOS EVENTOS TÉCNICOS (até 120)'
+  ].join('\n');
+  let report = header + '\n' + recent.join('\n');
+  const maxChars = 16000;
+  if (report.length > maxChars) report = report.slice(0, maxChars - 40) + '\n[relatório limitado a 16 mil caracteres]';
+  return report;
 }
 
 async function copyDiagReport() {
-  const report = diagBuildReport(!!sessionDiag);
-  if (!report) return;
+  const report = diagBuildShareReport();
+  if (!report) {
+    $('diagstatus').textContent = 'Ainda não há eventos suficientes. Inicie ou tente uma transmissão primeiro.';
+    return;
+  }
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title: 'Diagnóstico S.A.R.A.S. Caller', text: report });
+      $('diagstatus').textContent = 'Compartilhamento aberto. Selecione o ChatGPT para enviar o relatório.';
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') {
+        $('diagstatus').textContent = 'Compartilhamento cancelado. O relatório continua disponível neste navegador.';
+        return;
+      }
+    }
+  }
   try {
     await navigator.clipboard.writeText(report);
-    $('diagstatus').textContent = 'Diagnóstico copiado.';
+    $('diagstatus').textContent = 'Diagnóstico copiado. Cole o conteúdo aqui no ChatGPT.';
   } catch (e) {
     const area = document.createElement('textarea');
     area.value = report; area.setAttribute('readonly', '');
     area.style.position = 'fixed'; area.style.opacity = '0';
     document.body.appendChild(area); area.select();
     const ok = document.execCommand('copy'); area.remove();
-    $('diagstatus').textContent = ok ? 'Diagnóstico copiado.' : 'Não foi possível copiar automaticamente. Verifique a permissão da área de transferência.';
+    $('diagstatus').textContent = ok ? 'Diagnóstico copiado. Cole o conteúdo aqui no ChatGPT.' : 'Não foi possível compartilhar ou copiar automaticamente neste navegador.';
   }
 }
 
@@ -786,12 +1022,18 @@ async function start() {
   const vt = stream.getVideoTracks()[0];
   vt.contentHint = 'motion';
   const captureSettings = vt.getSettings();
+  const captureConstraints = vt.getConstraints();
+  const captureCapabilities = vt.getCapabilities ? vt.getCapabilities() : {};
+  const requestedFrameRate = Number(constraints().frameRate.max || constraints().frameRate.ideal || 0);
   const actualCapture = `${captureSettings.width || '?'}×${captureSettings.height || '?'} · ${Math.round(captureSettings.frameRate || 0)} fps`;
   captureInfo = actualCapture;
   diagEvent('CAPTURE_READY', {
     width: captureSettings.width || null,
     height: captureSettings.height || null,
     frameRateReported: captureSettings.frameRate || null,
+    requestedFrameRate,
+    trackFrameRateCapabilityMax: captureCapabilities.frameRate && captureCapabilities.frameRate.max || null,
+    trackConstraintFrameRateMax: captureConstraints.frameRate && captureConstraints.frameRate.max || null,
     displaySurface: captureSettings.displaySurface || 'not_reported',
     audioTracks: at.length,
     videoTrackState: vt.readyState
@@ -1157,16 +1399,17 @@ async function applyCam(call) {
 
 function adaptiveProfiles() {
   const maxH = +$('res').value || 1080, maxF = +$('fps').value || 60;
+  // Perfis fechados: nunca reduzir abaixo de 720p nem ultrapassar a escolha do transmissor.
+  // O bitrate é um teto interno, não editável pelo usuário.
   const all = [
-    { h: 1440, f: 60, b: 10000 }, { h: 1080, f: 60, b: 6000 },
-    { h: 720, f: 60, b: 4000 }, { h: 540, f: 60, b: 2500 }, { h: 480, f: 60, b: 1800 },
-    { h: 1440, f: 30, b: 6500 }, { h: 1080, f: 30, b: 4000 },
-    { h: 720, f: 30, b: 2500 }, { h: 540, f: 30, b: 1500 }, { h: 480, f: 30, b: 1000 }
+    { h: 1080, f: 60, b: 6000 },
+    { h: 720, f: 60, b: 4000 },
+    { h: 1080, f: 30, b: 4500 },
+    { h: 720, f: 30, b: 2500 }
   ];
   const allowed = all.filter(x => x.h <= maxH && x.f <= maxF);
-  if ($('prio').value === 'res') allowed.sort((a, b) => b.h - a.h || b.f - a.f);
-  else allowed.sort((a, b) => b.f - a.f || b.h - a.h);
-  return allowed.length ? allowed : [{ h: Math.min(maxH, 480), f: Math.min(maxF, 30), b: 800 }];
+  allowed.sort((a, b) => b.f - a.f || b.h - a.h);
+  return allowed.length ? allowed : [{ h: 720, f: 30, b: 2500 }];
 }
 
 function adaptViewer(v, d) {
@@ -1192,11 +1435,26 @@ function adaptViewer(v, d) {
   const networkLimited = local.lim === 'bandwidth' || bandwidthLimited ||
     (local.sendQueueDelayMs || 0) > 50 || loss > 0.02 || rtt > 350 || jitter > 0.035;
   const displayLimited = displayF !== null && displayF < p.f * 0.90;
-  const weak = cpuLimited || decF < p.f * 0.90 || recF < p.f * 0.90 || displayLimited || drop > 0.05 || networkLimited || freezes > 0;
+  // Se a própria captura não entrega a taxa-alvo, reduzir resolução/bitrate
+  // não cria quadros. Segura o perfil e registra a limitação na origem.
+  const sourceLimited = local.capF > 0 && local.capF < p.f * 0.85 && local.encF > 0 && local.encF < p.f * 0.90;
+  const weak = !sourceLimited && (cpuLimited || decF < p.f * 0.90 || recF < p.f * 0.90 || displayLimited || drop > 0.05 || networkLimited || freezes > 0);
   const encoderHealthy = !(local.encF > 0) || local.encMs < frameBudgetMs * 0.45;
   const displayHealthy = displayF === null || displayF >= p.f * 0.96;
   const strong = decF >= p.f * 0.96 && recF >= p.f * 0.96 && displayHealthy && loss < 0.012 && drop < 0.025 && (!rtt || rtt < 280) && jitter < 0.03 && freezes === 0 && encoderHealthy;
-  if (weak) {
+  if (sourceLimited) {
+    v.badSamples = 0; v.goodSamples = 0;
+    if (!v.sourceLimitedNotified) {
+      diagEvent('ADAPTIVE_HOLD_SOURCE_LIMITED', {
+        targetFps: p.f,
+        captureFps: Number(local.capF.toFixed(2)),
+        encodedFps: Number(local.encF.toFixed(2)),
+        reason: 'capture_below_target_no_resolution_downshift'
+      });
+      v.sourceLimitedNotified = true;
+    }
+  } else if (weak) {
+    v.sourceLimitedNotified = false;
     v.badSamples = (v.badSamples || 0) + 1; v.goodSamples = 0;
     if (v.badSamples >= 2 && v.tierIndex < profiles.length - 1) {
       v.tierIndex++; v.badSamples = 0;
@@ -1213,6 +1471,7 @@ function adaptViewer(v, d) {
       applyBr(v.call);
     }
   } else if (strong) {
+    v.sourceLimitedNotified = false;
     v.goodSamples = (v.goodSamples || 0) + 1; v.badSamples = 0;
     if (v.goodSamples >= 6 && v.tierIndex > 0) {
       v.tierIndex--; v.goodSamples = 0;
@@ -1243,7 +1502,7 @@ async function applyBr(call) {
     if (v) v.appliedBitrateKbps = targetBitrateKbps;
     e.scaleResolutionDownBy = q.h && capH > q.h ? capH / q.h : 1;
     if (q.f) e.maxFramerate = q.f; else delete e.maxFramerate;
-    p.degradationPreference = $('prio').value === 'res' ? 'maintain-resolution' : 'maintain-framerate';
+    p.degradationPreference = 'maintain-framerate';
     await s.setParameters(p);
   } catch (e) {}
 }
@@ -1253,11 +1512,6 @@ async function applyBr(call) {
   if (stream && (k === 'res' || k === 'fps')) stream.getVideoTracks()[0].applyConstraints(constraints()).catch(() => {});
   viewers.forEach(v => { v.tierIndex = 0; v.badSamples = 0; v.goodSamples = 0; applyBr(v.call); });
 });
-$('br').onchange = () => {
-  diagEvent('STREAM_SETTING_CHANGED', { setting: 'bitrateKbps', value: Number($('br').value) });
-  viewers.forEach(v => applyBr(v.call));
-};
-
 async function stats() {
   const statsStarted = performance.now();
   if (!viewers.size) {
@@ -1289,16 +1543,23 @@ async function stats() {
       if (!o) continue;
       const now = {
         t: o.timestamp, cap: src ? (src.frames || 0) : 0,
+        capFpsReported: src && Number.isFinite(src.framesPerSecond) ? src.framesPerSecond : null,
+        outFpsReported: Number.isFinite(o.framesPerSecond) ? o.framesPerSecond : null,
         enc: o.framesEncoded || 0, snt: o.framesSent || 0,
+        encDropped: o.framesDropped || 0,
         ms: o.totalEncodeTime || 0, b: o.bytesSent || 0,
         pkts: o.packetsSent || 0, sendDelay: o.totalPacketSendDelay || 0
       };
       const prev = senderStatsPrev.get(id);
-      let capF = 0, encF = 0, sntF = 0, encMs = 0, kbps = 0, drop = 0, sendQueueDelayMs = 0;
+      let capF = 0, encF = 0, sntF = 0, encMs = 0, kbps = 0, drop = 0, sendQueueDelayMs = 0, encDroppedDelta = 0, sampleWindowMs = 0;
       if (prev) {
-        const dt = Math.max(0.1, (now.t - prev.t) / 1000), de = now.enc - prev.enc, dc = now.cap - prev.cap;
+        const sampleMs = Math.max(100, now.t - prev.t), dt = sampleMs / 1000, de = now.enc - prev.enc, dc = now.cap - prev.cap;
+        sampleWindowMs = sampleMs;
         capF = src ? Math.max(0, dc / dt) : 0; encF = Math.max(0, de / dt); sntF = Math.max(0, (now.snt - prev.snt) / dt);
-        drop = Math.max(0, dc - de); encMs = de > 0 ? (now.ms - prev.ms) / de * 1000 : 0;
+        drop = Math.max(0, dc - de);
+        encDroppedDelta = Math.max(0, now.encDropped - (prev.encDropped || 0));
+        // Média da janela de amostragem; não representa p95/p99.
+        encMs = de > 0 ? Math.max(0, (now.ms - prev.ms) / de * 1000) : 0;
         const packetDelta = now.pkts - prev.pkts;
         sendQueueDelayMs = packetDelta > 0 ? Math.max(0, (now.sendDelay - prev.sendDelay) / packetDelta * 1000) : 0;
         kbps = Math.round((now.b - prev.b) * 8 / (now.t - prev.t));
@@ -1325,9 +1586,14 @@ async function stats() {
       diagEvent('SENDER_SAMPLE', {
         viewerNumber,
         captureFps: Number(capF.toFixed(2)),
+        captureFpsReportedBySource: now.capFpsReported === null ? null : Number(now.capFpsReported.toFixed(2)),
         encodedFps: Number(encF.toFixed(2)),
+        encodedFpsReportedBySender: now.outFpsReported === null ? null : Number(now.outFpsReported.toFixed(2)),
         sentFps: Number(sntF.toFixed(2)),
-        encodeMsPerFrame: Number(encMs.toFixed(3)),
+        sampleWindowMs: Number(sampleWindowMs.toFixed(1)),
+        encodedFramesInWindow: prev ? Math.max(0, now.enc - prev.enc) : null,
+        encodeMsPerFrameWindowAverage: Number(encMs.toFixed(3)),
+        encodeFramesDroppedInWindow: encDroppedDelta,
         senderQueueDelayMsPerPacket: Number(sendQueueDelayMs.toFixed(2)),
         targetBitrateKbps: o.targetBitrate ? Math.round(o.targetBitrate / 1000) : null,
         bitrateKbps: kbps,
