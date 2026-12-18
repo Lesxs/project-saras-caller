@@ -615,6 +615,9 @@ function aiAnalyze(event, data) {
     else if (state === 'connected' || state === 'completed') aiResolve('sender-ice-failed');
     const capFps = Number(data.captureFps || 0), encFps = Number(data.encodedFps || 0);
     const encodeMs = Number(data.encodeMsPerFrameWindowAverage || 0);
+    const targetFps = Number($('fps') && $('fps').value || 60);
+    if (capFps > 0 && capFps < targetFps * 0.85 && encFps > 0 && encFps < targetFps * 0.90) aiReport('source-fps-limited','warn','Limite na captura de quadros','A origem está entregando menos quadros do que a meta. Reduzir resolução ou bitrate não cria quadros que não chegaram ao pipeline.','Verificar FPS do jogo, modo de tela, compositor e superfície capturada; comparar a prévia local com a captura reportada.');
+    else aiResolve('source-fps-limited');
     if (data.qualityLimitation === 'cpu' || (capFps >= 45 && encFps > 0 && encFps < capFps * 0.85) || (encodeMs >= 12.5 && encFps >= 45)) aiReport('encoder-pressure','warn','Possível gargalo de codificação','A captura entrega mais quadros do que o encoder codifica, ou o navegador sinaliza limitação por CPU. O tempo informado é média da janela, não p95.','Priorizar 720p60 antes de reduzir para 30 FPS e comparar captura com codificação.');
     else aiResolve('encoder-pressure');
     if (data.qualityLimitation === 'bandwidth' || (data.availableOutgoingKbps && data.availableOutgoingKbps < 1800)) aiReport('sender-bandwidth','warn','Banda de envio insuficiente','A estimativa de banda disponível está baixa para manter a qualidade atual.','Manter adaptação automática e verificar a estabilidade da rede.');
@@ -1432,11 +1435,26 @@ function adaptViewer(v, d) {
   const networkLimited = local.lim === 'bandwidth' || bandwidthLimited ||
     (local.sendQueueDelayMs || 0) > 50 || loss > 0.02 || rtt > 350 || jitter > 0.035;
   const displayLimited = displayF !== null && displayF < p.f * 0.90;
-  const weak = cpuLimited || decF < p.f * 0.90 || recF < p.f * 0.90 || displayLimited || drop > 0.05 || networkLimited || freezes > 0;
+  // Se a própria captura não entrega a taxa-alvo, reduzir resolução/bitrate
+  // não cria quadros. Segura o perfil e registra a limitação na origem.
+  const sourceLimited = local.capF > 0 && local.capF < p.f * 0.85 && local.encF > 0 && local.encF < p.f * 0.90;
+  const weak = !sourceLimited && (cpuLimited || decF < p.f * 0.90 || recF < p.f * 0.90 || displayLimited || drop > 0.05 || networkLimited || freezes > 0);
   const encoderHealthy = !(local.encF > 0) || local.encMs < frameBudgetMs * 0.45;
   const displayHealthy = displayF === null || displayF >= p.f * 0.96;
   const strong = decF >= p.f * 0.96 && recF >= p.f * 0.96 && displayHealthy && loss < 0.012 && drop < 0.025 && (!rtt || rtt < 280) && jitter < 0.03 && freezes === 0 && encoderHealthy;
-  if (weak) {
+  if (sourceLimited) {
+    v.badSamples = 0; v.goodSamples = 0;
+    if (!v.sourceLimitedNotified) {
+      diagEvent('ADAPTIVE_HOLD_SOURCE_LIMITED', {
+        targetFps: p.f,
+        captureFps: Number(local.capF.toFixed(2)),
+        encodedFps: Number(local.encF.toFixed(2)),
+        reason: 'capture_below_target_no_resolution_downshift'
+      });
+      v.sourceLimitedNotified = true;
+    }
+  } else if (weak) {
+    v.sourceLimitedNotified = false;
     v.badSamples = (v.badSamples || 0) + 1; v.goodSamples = 0;
     if (v.badSamples >= 2 && v.tierIndex < profiles.length - 1) {
       v.tierIndex++; v.badSamples = 0;
@@ -1453,6 +1471,7 @@ function adaptViewer(v, d) {
       applyBr(v.call);
     }
   } else if (strong) {
+    v.sourceLimitedNotified = false;
     v.goodSamples = (v.goodSamples || 0) + 1; v.badSamples = 0;
     if (v.goodSamples >= 6 && v.tierIndex > 0) {
       v.tierIndex--; v.goodSamples = 0;
