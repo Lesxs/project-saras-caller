@@ -1,6 +1,6 @@
 const SITE_OWNER = 'Lesxs';
 const SITE_REPO = 'project-saras-caller';
-const SITE_REF = '80dd17a5ac72173e8b2bffd6d835da5e078095aa';
+const SITE_REF = '41ce9059ee9373bcd3d4da04185772f98d9e634e';
 const SITE_BASE = 'https://raw.githubusercontent.com/' + SITE_OWNER + '/' + SITE_REPO + '/' + SITE_REF;
 const NTFY_PUBLISH_URL = 'https://ntfy.sh/';
 const WORKER_ORIGIN = 'https://saras-caller-directory-test-20261218.leosinrx.workers.dev';
