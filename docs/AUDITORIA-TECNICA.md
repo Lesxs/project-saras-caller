@@ -403,3 +403,17 @@ Para cada mudança relevante que for proposta para integração:
 - O evento `ADAPTIVE_HOLD_SOURCE_LIMITED` registra FPS-alvo, FPS de captura e FPS codificado. O analista local apresenta uma hipótese de limitação na origem e orienta verificar FPS do jogo, modo de tela, compositor e superfície capturada.
 - A proteção é heurística e só atua quando há amostras positivas de captura e codificação; não prova a causa nem força a origem a produzir 60 FPS.
 - Teste real pendente para confirmar que não impede uma redução útil quando houver gargalo simultâneo de CPU/rede.
+
+
+### 2026-12-18 — Correção da publicação do diretório ntfy
+- Estado: implementado na branch `fix/ntfy-browser-publish-relay`; testes automatizados adicionados; prévia Cloudflare ainda precisa ser implantada e testada em navegador real.
+- Evidência: o relatório do transmissor mostrou duas falhas de anúncio com status 0, enquanto PeerJS abriu e nenhum espectador foi conectado. A inspeção do código revelou publicação direta do navegador para ntfy.sh.
+- Causa confirmada pela documentação oficial: ntfy.sh bloqueia publicações originadas em páginas de terceiros; a assinatura SSE permanece permitida. O código anterior também enviava JSON para a URL do tópico, embora a API JSON exija POST na raiz com topic e message no corpo.
+- Arquivos: index.html, sw.js, worker/index.mjs, worker/index.test.mjs, wrangler.toml, scripts/validate.mjs, .github/workflows/validate.yml, docs/DEPLOY-TESTE-DIRETORIO.md.
+- Mudanças: publicação on/off via Worker server-side; hash do tópico recalculado no Worker; CORS restrito às origens de produção/teste; validação de payload e tamanho; preservação de status upstream e Retry-After; logs passam a guardar código/tipo resumido da falha; 4xx não repetem automaticamente; cache PWA atualizado para tp-v10.
+- Arquitetura preservada: PeerJS continua sinalização; WebRTC continua transporte P2P em estrela; ntfy continua diretório/SSE; nenhum TURN, SFU, banco, KV ou Durable Object foi adicionado; Android permanece watch-only.
+- Validação automática: testes unitários e workflow adicionados; resultado será registrado após execução do CI.
+- Teste real: pendente até publicar o Worker e testar transmissor/espectador em dois navegadores.
+- Limitação: o Worker usa o plano Free dentro das cotas atuais; exceder 100.000 requisições/dia pode interromper chamadas até o reset. Não há garantia de P2P em NAT/firewalls restritivos nem de 60 FPS.
+- Reversão: reverter a PR e excluir o Worker de teste.
+- Próximo passo: implantar a prévia e validar descoberta, entrada e encerramento antes de qualquer merge à main.
