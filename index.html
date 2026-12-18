@@ -623,9 +623,9 @@ function aiAnalyze(event, data) {
 
 function diagBegin(context = 'transmitter') {
   sessionDiag = { context, startedAt: new Date().toISOString(), startedPerf: performance.now(), lines: [], chars: 0, dropped: 0 };
-  $('diagtools').classList.add('hide');
+  $('diagtools').classList.remove('hide');
   $('diagcopy').textContent = 'Enviar diagnóstico para análise';
-  $('diagstatus').textContent = context === 'directory' ? 'Diagnóstico da descoberta do grupo sendo coletado.' : 'Diagnóstico sendo coletado durante a transmissão.';
+  $('diagstatus').textContent = context === 'directory' ? 'Diagnóstico da descoberta em andamento. Você já pode compartilhar os eventos coletados.' : 'Diagnóstico em tempo real. Você pode compartilhar os erros mesmo antes de encerrar a transmissão.';
   diagEvent('SESSION_START', {
     requestedResolution: Number($('res').value),
     requestedFps: Number($('fps').value),
