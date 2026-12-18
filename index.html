@@ -582,6 +582,14 @@ function aiAnalyze(event, data) {
     else if (data.state === 'connected') aiResolve('webrtc-failed');
     else if (data.state === 'disconnected') aiReport('webrtc-disconnected','warn','Conexão instável','O WebRTC perdeu conectividade temporariamente. Ainda pode se recuperar sem trocar de rota.','Aguardar a janela de recuperação automática antes de trocar de rota.');
   }
+  if (event === 'WEBRTC_CONNECTION_STATE') {
+    if (data.state === 'failed') aiReport('sender-media-failed','error','Conexão de mídia do transmissor falhou','A chamada WebRTC individual de um espectador entrou em estado failed.','Verificar o estado ICE e a rota selecionada; tentar reconectar somente o espectador afetado.');
+    else if (data.state === 'connected') aiResolve('sender-media-failed');
+    else if (data.state === 'disconnected') aiReport('sender-media-disconnected','warn','Conexão de um espectador instável','A conexão direta do transmissor com um espectador perdeu conectividade temporariamente.','Aguardar a recuperação automática antes de reiniciar a transmissão inteira.');
+  }
+  if (event === 'WEBRTC_DISCONNECTED_TIMEOUT') {
+    aiReport('sender-media-timeout','warn','Conexão direta não se recuperou','A conexão de mídia permaneceu desconectada além da janela de recuperação.','Reconectar o espectador afetado e comparar os relatórios dos dois lados.');
+  }
   if (event === 'VIEWER_CALL_ERROR' || event === 'VIEWER_PEER_ERROR') {
     aiReport('call-error','error','Erro ao estabelecer a transmissão','O navegador informou erro na chamada ou no peer. A causa exata depende das métricas ICE e da negociação.','Tentar reconectar e verificar se a sinalização continua acessível.');
   }
@@ -654,7 +662,7 @@ function diagFinish(reason) {
 
 function diagShareSanitize(value, key = '') {
   const normalizedKey = String(key).replace(/([A-Z])/g, '_$1').toLowerCase();
-  if (/(^|_)(nick|peer_id|room_id|topic|token|secret|password|authorization|credential|address|ip|url|sdp|candidate_id|username|email)(_|$)/i.test(normalizedKey)) return undefined;
+  if (/(^|_)(nick|peer|peer_id|room|room_id|topic|token|secret|password|authorization|credential|address|ip|url|sdp|candidate_id|username|email|id)(_|$)/i.test(normalizedKey)) return undefined;
   if (Array.isArray(value)) return value.map(v => diagShareSanitize(v)).filter(v => v !== undefined);
   if (value && typeof value === 'object') {
     const clean = {};
