@@ -32,7 +32,7 @@ test('serve somente os arquivos públicos permitidos na prévia', async () => {
     const response = await handleRequest(new Request(origin + '/'));
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('Content-Type'), 'text/html; charset=utf-8');
-    assert.match(requestedUrl, /raw\.githubusercontent\.com\/Lesxs\/project-saras-caller\/80dd17a5ac72173e8b2bffd6d835da5e078095aa\/index\.html$/);
+    assert.match(requestedUrl, /raw\.githubusercontent\.com\/Lesxs\/project-saras-caller\/41ce9059ee9373bcd3d4da04185772f98d9e634e\/index\.html$/);
   } finally { globalThis.fetch = originalFetch; }
 });
 test('não transforma caminhos arbitrários em proxy aberto', async () => {
