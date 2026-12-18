@@ -375,10 +375,11 @@ Para cada mudança relevante que for proposta para integração:
   - Botão renomeado para **Enviar diagnóstico para análise** e mantido visível durante a transmissão, permitindo compartilhar um relatório parcial sem encerrar a live.
   - Em navegadores compatíveis, abre o compartilhamento nativo com o relatório; em caso de indisponibilidade, usa a área de transferência e fallback por textarea.
   - Inclui o resumo do analista local e até 120 eventos técnicos recentes, com limite total de 16 mil caracteres para caber facilmente em uma mensagem do ChatGPT.
-  - Aplica filtro de campos de identificação/credenciais e remove URLs, IPv4/IPv6 e identificadores longos do texto exportado. O relatório não é enviado automaticamente a nenhum servidor.
+  - Aplica filtro reforçado de campos de identificação/credenciais e remove URLs, IPv4/IPv6 e identificadores longos do texto exportado.
+  - O analista também interpreta os estados de cada chamada de mídia no transmissor (`WEBRTC_CONNECTION_STATE` e `WEBRTC_DISCONNECTED_TIMEOUT`), além dos estados já monitorados no espectador. O relatório não é enviado automaticamente a nenhum servidor.
   - Corrige a experiência de status para orientar o usuário a selecionar ChatGPT no menu de compartilhamento ou colar o texto na conversa.
 - Arquitetura confirmada no código: `new Peer(..., { config: RTC_CONFIG })` no transmissor e `new Peer({ config: RTC_CONFIG })` no espectador; o transmissor usa `hp.call(id, stream)` para abrir uma chamada WebRTC independente por espectador aprovado. Isso implementa a estrela P2P, sem retransmissão entre espectadores.
-- Cache PWA incrementado de `tp-v5` para `tp-v7`.
+- Cache PWA incrementado de `tp-v5` para `tp-v8`.
 - Privacidade: o compartilhamento é iniciado somente pelo clique do usuário; não foi adicionado endpoint remoto, telemetria externa ou serviço pago. O filtro reduz dados sensíveis, mas deve ser conferido com relatórios reais antes de tratar a saída como prova formal de anonimização.
 - Validação pendente: compilar scripts inline, testar Web Share/clipboard em desktop e Android, conferir o tamanho do relatório e executar testes reais de transmissão em duas ou mais redes.
 - Nenhum merge, deploy ou publicação realizado.
