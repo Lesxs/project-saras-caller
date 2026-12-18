@@ -13,6 +13,37 @@ function request(body, headers = {}, method = 'POST') {
     body: method === 'POST' ? JSON.stringify(body) : undefined
   });
 }
+test('permite a origem do GitHub Pages de produção', async () => {
+  const productionRequest = new Request(origin + '/v1/publish', {
+    method: 'OPTIONS',
+    headers: { Origin: 'https://lesxs.github.io' }
+  });
+  const response = await handleRequest(productionRequest);
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get('Access-Control-Allow-Origin'), 'https://lesxs.github.io');
+});
+test('serve somente os arquivos públicos permitidos na prévia', async () => {
+  let requestedUrl = '';
+  globalThis.fetch = async url => {
+    requestedUrl = String(url);
+    return new Response('<!doctype html>', { status: 200 });
+  };
+  try {
+    const response = await handleRequest(new Request(origin + '/'));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Content-Type'), 'text/html; charset=utf-8');
+    assert.match(requestedUrl, /raw\.githubusercontent\.com\/Lesxs\/project-saras-caller\/80dd17a5ac72173e8b2bffd6d835da5e078095aa\/index\.html$/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+test('não transforma caminhos arbitrários em proxy aberto', async () => {
+  let called = false;
+  globalThis.fetch = async () => { called = true; return new Response('unexpected'); };
+  try {
+    const response = await handleRequest(new Request(origin + '/private.txt'));
+    assert.equal(response.status, 404);
+    assert.equal(called, false);
+  } finally { globalThis.fetch = originalFetch; }
+});
 test('exporta handler padrão e nomeado', () => {
   assert.equal(typeof worker.fetch, 'function');
   assert.equal(typeof handleRequest, 'function');
