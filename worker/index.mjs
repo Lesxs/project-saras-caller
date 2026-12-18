@@ -15,6 +15,21 @@ const STATIC_FILES = new Set([
   '/banner.jpg', '/icon-192.png', '/icon-512.png',
   '/icon-maskable-192.png', '/icon-maskable-512.png'
 ]);
+const RATE_WINDOW_MS = 60000;
+const rateCounters = new Map();
+function consumeRateLimit(key, limit) {
+  const now = Date.now();
+  let entry = rateCounters.get(key);
+  if (!entry || now - entry.startedAt >= RATE_WINDOW_MS) entry = { startedAt: now, count: 0 };
+  entry.count++;
+  rateCounters.set(key, entry);
+  if (rateCounters.size > 5000) {
+    for (const [storedKey, stored] of rateCounters) {
+      if (now - stored.startedAt > RATE_WINDOW_MS * 2) rateCounters.delete(storedKey);
+    }
+  }
+  return entry.count <= limit;
+}
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -85,6 +100,10 @@ async function publish(request) {
   }
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('tp:' + code));
   const topic = 'tp' + toHex(digest).slice(0, 40);
+  const ipKey = request.headers.get('CF-Connecting-IP') || 'unknown';
+  if (!consumeRateLimit('ip:' + ipKey, 60) || !consumeRateLimit('topic:' + topic, 20)) {
+    return json({ ok: false, errorCode: 'worker_rate_limited', retryAfterMs: RATE_WINDOW_MS }, 429, origin, { 'Retry-After': '60' });
+  }
   try {
     // ntfy.sh bloqueia publicação direta de páginas externas; esta chamada é server-side.
     // A API JSON exige POST na raiz com topic e message no corpo.
