@@ -353,6 +353,15 @@ li{border-radius:10px;border-color:rgba(115,139,190,.16);background:rgba(5,10,23
       <span id="diagstatus" class="mut">O relatório inclui métricas e eventos técnicos, sem nomes ou identificadores dos participantes.</span>
     </div>
 
+    <div id="ai-diagnostics" class="box" aria-live="polite">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h2>Analista inteligente S.A.R.A.S.</h2>
+        <span id="ai-health" class="mut">Monitor local pronto</span>
+      </div>
+      <p class="mut">Analisa a conexão e a qualidade em tempo real, identifica possíveis causas e sugere ações. Funciona no navegador, sem enviar logs ou usar serviços pagos de IA.</p>
+      <ul id="ai-findings"><li class="mut">Aguardando métricas da transmissão para iniciar a análise.</li></ul>
+    </div>
+
     <div id="stage" class="hide">
       <div id="vwrap" class="c-br"><video id="v" autoplay playsinline></video><div id="vwait" class="hide">Aguardando imagem da transmissão…</div><video id="cv" class="hide" muted autoplay playsinline></video><button id="exitfs" class="exit-fullscreen" type="button" aria-label="Sair da tela cheia" title="Sair da tela cheia">×</button></div>
       <div class="bar player-controls">
@@ -422,6 +431,7 @@ const DIAG_MAX_CHARS = 180000;
 const DIAG_MAX_LINES = 1800;
 
 function diagEvent(event, data = {}) {
+  aiAnalyze(event, data);
   if (!sessionDiag) return;
   const elapsed = Math.max(0, performance.now() - sessionDiag.startedPerf);
   const line = `+${(elapsed / 1000).toFixed(2)}s ${event} ${JSON.stringify(data)}`;
@@ -526,6 +536,80 @@ function diagBuildReport(active = false) {
     '--- EVENTOS E AMOSTRAS ---',
     ...s.lines
   ].join('\n');
+}
+
+const aiFindings = new Map();
+let aiLastUpdate = 0;
+function aiReport(key, severity, title, detail, action) {
+  aiFindings.set(key, { severity, title, detail, action, at: new Date().toISOString() });
+  aiRender();
+}
+function aiResolve(key) { if (aiFindings.delete(key)) aiRender(); }
+function aiRender() {
+  const list = $('ai-findings');
+  if (!list) return;
+  list.replaceChildren();
+  const items = [...aiFindings.values()].slice(-6).reverse();
+  $('ai-health').textContent = sessionDiag ? 'Analisando transmissão' : (items.length ? 'Análise da última sessão' : 'Monitor local pronto');
+  if (!items.length) {
+    const li = document.createElement('li'); li.className = 'mut';
+    li.textContent = sessionDiag ? 'Nenhum problema relevante identificado até agora.' : 'Aguardando métricas da transmissão para iniciar a análise.';
+    list.append(li); return;
+  }
+  for (const item of items) {
+    const li = document.createElement('li');
+    li.style.display = 'grid'; li.style.gap = '3px'; li.style.alignItems = 'start';
+    const heading = document.createElement('strong');
+    heading.textContent = (item.severity === 'error' ? 'Falha provável · ' : item.severity === 'warn' ? 'Atenção · ' : 'Informação · ') + item.title;
+    heading.style.color = item.severity === 'error' ? 'var(--bad)' : item.severity === 'warn' ? '#e6b450' : 'var(--fg)';
+    const detail = document.createElement('span'); detail.className = 'mut'; detail.textContent = item.detail;
+    const action = document.createElement('span'); action.className = 'mut'; action.textContent = 'Próxima ação: ' + item.action;
+    li.append(heading, detail, action); list.append(li);
+  }
+}
+function aiAnalyze(event, data) {
+  if (!data || typeof data !== 'object') return;
+  if (event === 'SESSION_START') {
+    aiFindings.clear(); aiRender();
+    return;
+  }
+  if (event === 'VIEWER_WEBRTC_STATE') {
+    if (data.state === 'failed') aiReport('webrtc-failed','error','Conexão WebRTC falhou','A conexão de mídia entrou no estado failed. Pode ser bloqueio de rede, NAT restritivo ou rota ICE indisponível.','Tentar reconectar; se persistir, avaliar fallback SFU somente se houver orçamento liberado.');
+    else if (data.state === 'connected') aiResolve('webrtc-failed');
+    else if (data.state === 'disconnected') aiReport('webrtc-disconnected','warn','Conexão instável','O WebRTC perdeu conectividade temporariamente. Ainda pode se recuperar sem trocar de rota.','Aguardar a janela de recuperação automática antes de trocar de rota.');
+    else if (data.state === 'connected') aiResolve('webrtc-disconnected');
+  }
+  if (event === 'VIEWER_CALL_ERROR' || event === 'VIEWER_PEER_ERROR') {
+    aiReport('call-error','error','Erro ao estabelecer a transmissão','O navegador informou erro na chamada ou no peer. A causa exata depende das métricas ICE e da negociação.','Tentar reconectar e verificar se a sinalização continua acessível.');
+  }
+  if (event === 'VIEWER_MEDIA_STREAM_TIMEOUT') {
+    aiReport('stream-timeout','warn','Vídeo demorou para chegar','A negociação não entregou o fluxo de mídia dentro do tempo esperado.','Verificar a rota de rede e tentar nova conexão.');
+  }
+  if (event === 'SENDER_SAMPLE') {
+    const state = data.connectionState || data.iceConnectionState;
+    if (state === 'failed') aiReport('sender-ice-failed','error','Rota P2P indisponível','O transmissor reportou falha na conexão WebRTC.','Executar recuperação P2P; fallback só depois de falha confirmada e autorização do orçamento.');
+    else if (state === 'connected' || state === 'completed') aiResolve('sender-ice-failed');
+    if (data.qualityLimitation === 'cpu') aiReport('encoder-pressure','warn','Limitação de processamento/encoder','O navegador indicou que a codificação está limitada por processamento.','Reduzir de 1080p60 para um perfil permitido de 720p ou 30 FPS.');
+    else if (data.qualityLimitation !== 'cpu') aiResolve('encoder-pressure');
+    if (data.qualityLimitation === 'bandwidth' || (data.availableOutgoingKbps && data.availableOutgoingKbps < 1800)) aiReport('sender-bandwidth','warn','Banda de envio insuficiente','A estimativa de banda disponível está baixa para manter a qualidade atual.','Manter adaptação automática e verificar a estabilidade da rede.');
+    else aiResolve('sender-bandwidth');
+    const remote = data.remote;
+    if (remote && remote.lossPercent >= 5) aiReport('remote-loss','warn','Perda de pacotes elevada','O espectador reportou perda de pelo menos 5% dos pacotes.','Verificar Wi-Fi, congestionamento e rota; observar se a perda persiste.');
+    else if (remote) aiResolve('remote-loss');
+    if (remote && remote.freezes > 0) aiReport('remote-freezes','warn','Travamentos detectados no espectador','A estatística do receptor registrou congelamentos de vídeo.','Comparar FPS recebido e decodificado; testar perfil 720p30 se continuar.');
+    else if (remote) aiResolve('remote-freezes');
+  }
+  if (event === 'VIEWER_MEDIA_SAMPLE') {
+    if (data.iceConnectionState === 'failed' || data.connectionState === 'failed') aiReport('viewer-ice-failed','error','Conexão do espectador falhou','O receptor reportou falha na conexão WebRTC.','Tentar reconectar; considerar fallback apenas após confirmar falha P2P.');
+    else if (data.connectionState === 'connected') aiResolve('viewer-ice-failed');
+    if (data.packetLossPercent >= 5) aiReport('viewer-loss','warn','Perda de pacotes no recebimento','O espectador está perdendo pacotes, o que pode causar artefatos ou congelamentos.','Observar a tendência e testar uma qualidade inferior se necessário.');
+    else aiResolve('viewer-loss');
+    if (data.rttMs >= 350) aiReport('viewer-rtt','warn','Latência de rede alta','O tempo de ida e volta está acima de 350 ms.','Verificar rota, Wi-Fi e congestionamento.');
+    else aiResolve('viewer-rtt');
+    if (data.decodedFps > 0 && data.receivedFps > 0 && data.decodedFps < data.receivedFps * 0.75) aiReport('viewer-decode','warn','Possível gargalo de decodificação','O receptor está decodificando bem menos quadros do que recebe.','Testar 720p ou 30 FPS e verificar carga do dispositivo.');
+    else aiResolve('viewer-decode');
+  }
+  aiLastUpdate = Date.now();
 }
 
 function diagBegin(context = 'transmitter') {
