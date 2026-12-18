@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
 import worker, { handleRequest } from './index.mjs';
 globalThis.crypto ||= webcrypto;
-const origin = 'https://saras-caller-directory.leosinrx.workers.dev';
+const origin = 'https://saras-caller-directory-test-20261218.leosinrx.workers.dev';
 const validBody = { code: 'abcd-1234-efgh', message: { t: 'on', id: 'svabc123', name: 'Teste', visibility: 'private' } };
 const originalFetch = globalThis.fetch;
 function request(body, headers = {}, method = 'POST') {
