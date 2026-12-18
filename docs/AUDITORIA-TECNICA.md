@@ -395,3 +395,11 @@ Para cada mudança relevante que for proposta para integração:
 - Limitações: campos WebRTC variam por navegador; média de encode não mede p95/p99 nem a fila interna completa. A causa final exige comparar relatórios de transmissor e espectador.
 - Teste real pendente: desktop↔desktop em 1080p60/720p60, comparação RX 6700 XT/RTX 4070, múltiplos espectadores e desktop→Android (watch-only).
 - Nenhum merge, deploy ou publicação realizado.
+
+
+### 2026-12-18 — Proteção contra redução inútil quando a captura é a origem do limite
+- Estado: implementado no branch `feat/p2p-star-stun-resilience`; scripts inline validados; teste real pendente.
+- Quando as métricas indicam que a própria captura está entregando menos de 85% da taxa-alvo e a codificação acompanha essa taxa baixa, o adaptador segura o perfil atual em vez de reduzir resolução/bitrate sem possibilidade de recuperar quadros.
+- O evento `ADAPTIVE_HOLD_SOURCE_LIMITED` registra FPS-alvo, FPS de captura e FPS codificado. O analista local apresenta uma hipótese de limitação na origem e orienta verificar FPS do jogo, modo de tela, compositor e superfície capturada.
+- A proteção é heurística e só atua quando há amostras positivas de captura e codificação; não prova a causa nem força a origem a produzir 60 FPS.
+- Teste real pendente para confirmar que não impede uma redução útil quando houver gargalo simultâneo de CPU/rede.
