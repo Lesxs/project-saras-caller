@@ -410,7 +410,7 @@ const tag = (t, on) => { $('tag').textContent = t; $('tag').classList.toggle('on
 const token = () => { const a = new Uint8Array(16); crypto.getRandomValues(a); return Array.from(a, b => b.toString(16).padStart(2, '0')).join(''); };
 const NTFY = 'https://ntfy.sh/';
 // ntfy.sh bloqueia publicações feitas diretamente por páginas de terceiros.
-const DIRECTORY_API = 'https://saras-caller-directory.leosinrx.workers.dev/v1/publish';
+const DIRECTORY_API = 'https://saras-caller-directory-test-20261218.leosinrx.workers.dev/v1/publish';
 // P2P em estrela: cada espectador recebe uma conexão direta com o transmissor.
 // STUN só descobre rotas; não retransmite mídia. Sem TURN e sem serviços pagos.
 const RTC_CONFIG = { iceServers: [
