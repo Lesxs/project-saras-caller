@@ -98,3 +98,25 @@ test('converte falha de rede upstream em 502', async () => {
     assert.equal((await response.json()).errorCode, 'ntfy_upstream_unreachable');
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test('limita rajadas por grupo sem publicar acima do teto', async () => {
+  let publishes = 0;
+  globalThis.fetch = async () => { publishes++; return new Response('', { status: 200 }); };
+  try {
+    for (let i = 0; i < 20; i++) {
+      const r = await handleRequest(request(
+        { code: 'newgroup-9876', message: { t: 'on', id: 'svabc123', name: 'Teste', visibility: 'private' } },
+        { 'CF-Connecting-IP': '198.51.100.77' }
+      ));
+      assert.equal(r.status, 200);
+    }
+    const blocked = await handleRequest(request(
+      { code: 'newgroup-9876', message: { t: 'on', id: 'svabc123', name: 'Teste', visibility: 'private' } },
+      { 'CF-Connecting-IP': '198.51.100.77' }
+    ));
+    assert.equal(blocked.status, 429);
+    assert.equal((await blocked.json()).errorCode, 'worker_rate_limited');
+    assert.equal(blocked.headers.get('Retry-After'), '60');
+    assert.equal(publishes, 20);
+  } finally { globalThis.fetch = originalFetch; }
+});
