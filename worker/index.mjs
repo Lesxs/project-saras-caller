@@ -1,6 +1,6 @@
 const SITE_OWNER = 'Lesxs';
 const SITE_REPO = 'project-saras-caller';
-const SITE_REF = 'fix/ntfy-browser-publish-relay';
+const SITE_REF = '80dd17a5ac72173e8b2bffd6d835da5e078095aa';
 const SITE_BASE = 'https://raw.githubusercontent.com/' + SITE_OWNER + '/' + SITE_REPO + '/' + SITE_REF;
 const NTFY_PUBLISH_URL = 'https://ntfy.sh/';
 const WORKER_ORIGIN = 'https://saras-caller-directory.leosinrx.workers.dev';
