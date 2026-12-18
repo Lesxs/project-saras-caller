@@ -409,6 +409,8 @@ const say = (t, bad) => { $('msg').textContent = t || ''; $('msg').style.color =
 const tag = (t, on) => { $('tag').textContent = t; $('tag').classList.toggle('on', !!on); };
 const token = () => { const a = new Uint8Array(16); crypto.getRandomValues(a); return Array.from(a, b => b.toString(16).padStart(2, '0')).join(''); };
 const NTFY = 'https://ntfy.sh/';
+// ntfy.sh bloqueia publicações feitas diretamente por páginas de terceiros.
+const DIRECTORY_API = 'https://saras-caller-directory.leosinrx.workers.dev/v1/publish';
 // P2P em estrela: cada espectador recebe uma conexão direta com o transmissor.
 // STUN só descobre rotas; não retransmite mídia. Sem TURN e sem serviços pagos.
 const RTC_CONFIG = { iceServers: [
@@ -818,23 +820,37 @@ let livePublishInFlight = false, liveDirectoryWarning = false;
 let liveRetryTimer = null, liveRetryAttempt = 0, ntfyBlockedUntil = 0;
 async function post(o) {
   try {
-    const response = await fetch(NTFY + topic, {
+    if (!grp || !topic) return { ok: false, status: 400, errorCode: 'missing_group' };
+    const response = await fetch(DIRECTORY_API, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       cache: 'no-store',
-      body: JSON.stringify(o)
+      body: JSON.stringify({ code: grp, message: o })
     });
+    let result = null;
+    try { result = await response.json(); } catch (e) {}
     const header = response.headers.get('Retry-After');
-    let retryAfterMs = 0;
-    if (header) {
+    let retryAfterMs = Number(result && result.retryAfterMs) || 0;
+    if (!retryAfterMs && header) {
       const seconds = Number(header);
       retryAfterMs = Number.isFinite(seconds) && seconds > 0
         ? seconds * 1000
         : Math.max(0, Date.parse(header) - Date.now());
     }
-    return { ok: response.ok, status: response.status, retryAfterMs };
+    return {
+      ok: response.ok && (!result || result.ok !== false),
+      status: response.status,
+      upstreamStatus: Number.isFinite(result && result.upstreamStatus) ? result.upstreamStatus : null,
+      errorCode: result && result.errorCode || null,
+      retryAfterMs
+    };
   } catch (e) {
-    return { ok: false, status: 0, retryAfterMs: 0 };
+    const errorMessage = String(e && e.message || 'Falha de rede').replace(/https?:\/\/\S+/g, '[url]').slice(0, 120);
+    return {
+      ok: false, status: 0, upstreamStatus: null,
+      errorCode: e && e.name || 'fetch_error',
+      errorMessage, retryAfterMs: 0
+    };
   }
 }
 function scheduleLiveRetry(id, requestedDelay = 0) {
@@ -867,7 +883,8 @@ async function announceLive(id) {
       visibility: liveVisibility
     });
     diagEvent('LIVE_ANNOUNCE_RESULT', {
-      ok: result.ok, status: result.status,
+      ok: result.ok, status: result.status, upstreamStatus: result.upstreamStatus,
+      errorCode: result.errorCode || null, errorMessage: result.errorMessage || null,
       retryAfterMs: result.retryAfterMs || null,
       durationMs: Number((performance.now() - publishStarted).toFixed(1))
     });
@@ -889,8 +906,14 @@ async function announceLive(id) {
       return;
     }
     liveDirectoryWarning = true;
+    if (result.status >= 400 && result.status < 500 && result.status !== 429) {
+      const reason = result.status === 403 ? 'origem ou publicação recusada' : 'requisição rejeitada';
+      say('A transmissão está ativa, mas o diretório recusou a atualização (' + reason + ' · HTTP ' + result.status + '). Verifique a configuração do serviço.', true);
+      clearTimeout(liveRetryTimer); liveRetryTimer = null;
+      return;
+    }
     const reason = result.status ? 'HTTP ' + result.status : 'falha de rede/CORS';
-    say('A transmissão está ativa, mas a lista do grupo não pôde ser atualizada (' + reason + '). Nova tentativa automática programada.', true);
+    say('A transmissão está ativa, mas o diretório está temporariamente indisponível (' + reason + '). Nova tentativa automática programada.', true);
     scheduleLiveRetry(id, result.retryAfterMs || 0);
   } finally {
     livePublishInFlight = false;
