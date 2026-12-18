@@ -27,6 +27,7 @@ function consumeRateLimit(key, limit) {
     for (const [storedKey, stored] of rateCounters) {
       if (now - stored.startedAt > RATE_WINDOW_MS * 2) rateCounters.delete(storedKey);
     }
+    while (rateCounters.size > 5000) rateCounters.delete(rateCounters.keys().next().value);
   }
   return entry.count <= limit;
 }
