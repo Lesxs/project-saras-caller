@@ -3,7 +3,7 @@ const SITE_REPO = 'project-saras-caller';
 const SITE_REF = '80dd17a5ac72173e8b2bffd6d835da5e078095aa';
 const SITE_BASE = 'https://raw.githubusercontent.com/' + SITE_OWNER + '/' + SITE_REPO + '/' + SITE_REF;
 const NTFY_PUBLISH_URL = 'https://ntfy.sh/';
-const WORKER_ORIGIN = 'https://saras-caller-directory.leosinrx.workers.dev';
+const WORKER_ORIGIN = 'https://saras-caller-directory-test-20261218.leosinrx.workers.dev';
 const ALLOWED_ORIGINS = new Set([
   'https://lesxs.github.io',
   WORKER_ORIGIN,
@@ -142,7 +142,7 @@ async function serveTestSite(request) {
 }
 export async function handleRequest(request) {
   const url = new URL(request.url);
-  if (url.pathname === '/health') return json({ ok: true, service: 'saras-caller-directory', siteRef: SITE_REF }, 200, request.headers.get('Origin') || '');
+  if (url.pathname === '/health') return json({ ok: true, service: 'saras-caller-directory-test-20261218', siteRef: SITE_REF }, 200, request.headers.get('Origin') || '');
   if (url.pathname === '/v1/publish') return publish(request);
   return serveTestSite(request);
 }
