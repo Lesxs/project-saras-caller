@@ -52,3 +52,17 @@ Sem TURN, algumas combinações de NAT, firewall ou bloqueio de UDP podem impedi
 ## Estado
 
 A lista redundante de STUN está preparada no branch `feat/p2p-star-stun-resilience`. A validação de sintaxe e os testes reais desta alteração ainda precisam ser executados. Nenhuma alteração foi publicada ou mesclada.
+
+
+## Implementação validada no código — 2026-12-18
+
+- O PeerJS do transmissor é criado com `RTC_CONFIG`; cada espectador também cria seu PeerJS com a mesma configuração ICE.
+- O transmissor mantém um único PeerJS de sinalização e chama `hp.call(id, stream)` individualmente para cada espectador aprovado. Cada espectador recebe seu próprio fluxo direto; não existe encaminhamento de mídia entre espectadores.
+- O botão **Enviar diagnóstico para análise** monta um relatório compacto com até 120 eventos recentes e o resumo do analista local.
+- O relatório compartilhado remove campos de identificação e credenciais, filtra URLs e endereços IP e limita o tamanho a 16 mil caracteres. O compartilhamento só ocorre após ação explícita do usuário, usando o menu nativo do dispositivo quando disponível ou cópia para a área de transferência.
+- Nenhum endpoint de coleta, API de IA, TURN ou SFU foi adicionado. O usuário escolhe compartilhar o texto com o ChatGPT.
+- A atualização do service worker usa o cache `tp-v6` para evitar servir a interface anterior.
+
+## Validação pendente
+
+A sintaxe e o fluxo de compartilhamento precisam ser verificados em navegador real; a coleta de eventos e o comportamento ICE precisam ser exercitados em transmissão real com dois ou mais espectadores e redes distintas. A configuração de STUN e a topologia estão presentes no código, mas isso não comprova melhora de conectividade até os testes.
