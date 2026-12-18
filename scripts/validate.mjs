@@ -14,5 +14,5 @@ await import('../worker/index.mjs');
 
 const ids = [...html.matchAll(/\bid=["']([^"']+)["']/g)].map(match => match[1]);
 assert.equal(ids.length, new Set(ids).size, 'duplicate HTML id found');
-assert.match(html, /DIRECTORY_API\s*=\s*'https:\/\/saras-caller-directory\.leosinrx\.workers\.dev\/v1\/publish'/);
+assert.match(html, /DIRECTORY_API\s*=\s*'https:\/\/saras-caller-directory-test-20261218\.leosinrx\.workers\.dev\/v1\/publish'/);
 console.log('Static validation passed.');
