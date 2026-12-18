@@ -350,3 +350,19 @@ Para cada mudança relevante que for proposta para integração:
 - Limitação: esta etapa não implementa ainda o fallback Cloudflare SFU. A arquitetura SFU exige Worker backend para guardar App Secret, gerenciar sessões/publicações e encaminhar sinalização; credenciais nunca devem ser expostas no navegador.
 - Segurança financeira: SFU permanece desativado. Nenhuma aplicação SFU foi criada, nenhuma chave foi configurada e nenhuma cobrança/assinatura foi habilitada. A ativação fica bloqueada até existir mecanismo confiável de corte antes de qualquer excedente faturável.
 - Próximo passo: validar a interface e desenhar/implementar o backend Worker + Durable Object e o fallback P2P→SFU em ambiente de teste, sem publicar em produção.
+
+
+### 2026-12-17 — Analista local de diagnóstico
+- Estado: primeira versão implementada na branch `feat/cloudflare-sfu-safe-fallback`; validação sintática concluída; testes reais de transmissão ainda pendentes.
+- Objetivo: identificar automaticamente sintomas comuns de falha e qualidade ruim sem exigir que o usuário copie relatórios técnicos.
+- Arquivo alterado: `index.html`.
+- Implementação:
+  - Painel "Analista inteligente S.A.R.A.S." dentro da interface.
+  - Análise local no navegador, sem API externa, sem custo de IA e sem enviar logs a terceiros.
+  - Regras sobre estados WebRTC/ICE, erros de chamada, timeout de mídia, limitação por CPU/banda, perda de pacotes, RTT, congelamentos e diferença entre FPS recebido e decodificado.
+  - Apresenta possíveis causas e próximas ações em linguagem simples; mantém os últimos avisos relevantes da sessão.
+  - O relatório técnico completo continua disponível como recurso opcional para investigação avançada.
+- Privacidade: o analisador usa os eventos e métricas já coletados localmente. Não envia telemetria a um serviço externo.
+- Limitações: trata-se de diagnóstico heurístico, não de IA generativa nem de prova definitiva da causa. As conclusões dependem das métricas que o navegador disponibiliza e precisam ser ajustadas com testes em redes e dispositivos reais.
+- Segurança financeira: o analista não ativa SFU nem autoriza consumo. A decisão de fallback e o bloqueio de orçamento permanecem controles separados e determinísticos.
+- Validação: scripts inline compilados com `new Function`; nenhum ID HTML duplicado encontrado. Testes reais desktop↔desktop e desktop→Android ainda pendentes.
