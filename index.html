@@ -198,6 +198,41 @@ button:disabled,select:disabled,input:disabled{opacity:.55;cursor:not-allowed}
 .mobile-viewer #diagtools{align-items:start}
 
 
+
+/* Refresh visual: hierarquia mais clara, cards consistentes e melhor leitura em telas pequenas. */
+:root{--bg:#080d1c;--pn:rgba(19,27,49,.88);--in:rgba(7,12,25,.82);--ln:rgba(115,139,190,.22);--ac:#7187ff;--ac2:#586de0;--mut:#a8b4d0;--card-shadow:0 18px 44px rgba(0,0,0,.24)}
+body{padding:clamp(12px,2.6vw,28px);font-size:15px}
+main{width:min(100%,1000px);gap:18px}
+header{border-radius:18px;border-color:rgba(135,157,220,.28);box-shadow:0 18px 50px rgba(0,0,0,.3)}
+header img{max-height:230px;object-fit:cover}
+.tag{top:14px;right:14px;padding:6px 13px;background:rgba(5,9,20,.76);backdrop-filter:blur(12px)}
+.fxbtn{top:14px;left:14px;padding:6px 13px;background:rgba(5,9,20,.76);backdrop-filter:blur(12px)}
+.box{padding:clamp(16px,2.4vw,22px);gap:15px;border-radius:16px;border-color:rgba(115,139,190,.2);background:linear-gradient(145deg,rgba(25,35,62,.94),rgba(13,20,39,.94));box-shadow:var(--card-shadow)}
+.box>h2{font-size:14px;letter-spacing:.055em;text-transform:uppercase;color:#c3cdef}
+#msg{padding:0 4px}
+.settings-grid{gap:14px}
+.settings-grid label{gap:7px;color:#b9c4df;font-weight:550}
+.settings-grid select,.settings-grid input:not([type=hidden]),select,input:not([type=hidden]){min-height:44px;border-radius:10px;border-color:rgba(130,151,205,.25);background:rgba(5,10,23,.72)}
+button{min-height:42px;border-radius:10px;padding:9px 16px;box-shadow:0 5px 14px rgba(0,0,0,.12);transition:transform .14s ease,background .14s ease,border-color .14s ease}
+button:hover{transform:translateY(-1px)}
+button.sec{background:rgba(9,15,31,.45);border-color:rgba(130,151,205,.26)}
+button.bad{box-shadow:0 6px 18px rgba(242,63,67,.16)}
+.settings-disclosure{border-radius:12px;border-color:rgba(115,139,190,.2);background:rgba(5,10,23,.28)}
+.settings-disclosure>summary{padding:14px 16px;font-size:13px}
+.primary-settings{grid-template-columns:repeat(2,minmax(0,1fr))}
+.stream-actions{padding-top:4px}
+.stream-actions button{min-height:48px}
+.info-panel,.list-panel{border-radius:12px}
+.list-panel{background:rgba(6,11,24,.35)}
+li{border-radius:10px;border-color:rgba(115,139,190,.16);background:rgba(5,10,23,.48)}
+#preview-wrap{max-width:720px}
+#pv{border-radius:14px;border-color:rgba(130,151,205,.22);box-shadow:0 12px 30px rgba(0,0,0,.22)}
+#stage{gap:10px}
+#vwrap{border:1px solid rgba(130,151,205,.2);border-radius:14px}
+.player-controls{border-radius:12px;background:rgba(14,21,40,.94)}
+@media(max-width:759px){body{padding:10px}main{gap:12px}header{border-radius:13px}header img{min-height:105px;object-fit:cover}.box{padding:15px;border-radius:13px}.primary-settings{grid-template-columns:repeat(2,minmax(0,1fr))}.settings-grid{gap:11px}.tag,.fxbtn{top:8px;padding:5px 9px;font-size:10px}.stream-actions button{min-width:0}}
+@media(max-width:390px){.primary-settings{grid-template-columns:1fr}.settings-grid{grid-template-columns:1fr}}
+
 </style>
 </head>
 <body>
@@ -237,22 +272,18 @@ button:disabled,select:disabled,input:disabled{opacity:.55;cursor:not-allowed}
       <h2>Transmitir</h2>
       <div class="settings-grid primary-settings">
         <label>Resolução
-          <select id="res"><option value="720">720p</option><option value="1080" selected>1080p</option><option value="1440">1440p (2K)</option></select>
+          <select id="res"><option value="720">720p</option><option value="1080" selected>1080p</option></select>
         </label>
-        <label>FPS
-          <select id="fps"><option value="30">30</option><option value="60" selected>60</option></select>
+        <label>Taxa de quadros
+          <select id="fps"><option value="30">30 FPS</option><option value="60" selected>60 FPS</option></select>
         </label>
-        <label>Bitrate (kbps)
-          <input id="br" type="number" min="500" max="30000" step="500" value="6000">
-        </label>
-        <label>Prioridade
-          <select id="prio"><option value="fps" selected>Fluidez (FPS)</option><option value="res">Nitidez (resolução)</option></select>
-        </label>
+        <input id="br" type="hidden" value="6000">
+        <input id="prio" type="hidden" value="fps">
         <label>Privacidade da live
           <select id="visibility"><option value="private" selected>Privada · aprovar entrada</option><option value="public">Pública · entrada automática</option></select>
         </label>
       </div>
-      <p class="mut helper-text">Na live pública, qualquer participante com o código deste grupo pode entrar automaticamente. Na privada, você aprova cada solicitação.</p>
+      <p class="mut helper-text">Bitrate gerenciado automaticamente pelo S.A.R.A.S. A qualidade é ajustada dentro dos perfis permitidos, sem controles manuais. Na live pública, participantes do grupo entram automaticamente; na privada, você aprova cada solicitação.</p>
 
       <details class="settings-disclosure">
         <summary>Configurações avançadas</summary>
@@ -292,7 +323,7 @@ button:disabled,select:disabled,input:disabled{opacity:.55;cursor:not-allowed}
         <button id="go">Iniciar transmissão</button>
         <button id="stop" class="bad hide">Parar transmissão</button>
       </div>
-      <p class="mut helper-text">Escolha a tela ou janela e marque “compartilhar áudio” para enviar o som. Resolução, FPS e bitrate podem ser mudados durante a transmissão.</p>
+      <p class="mut helper-text">Escolha uma tela ou janela. Os únicos perfis disponíveis são 720p ou 1080p, em 30 ou 60 FPS. O bitrate é fixado pelo aplicativo e ajustado automaticamente para preservar a estabilidade.</p>
       <p id="hw" class="mut info-panel"></p>
 
       <div id="live" class="hide" style="display:grid;gap:12px">
@@ -329,12 +360,11 @@ button:disabled,select:disabled,input:disabled{opacity:.55;cursor:not-allowed}
         <input id="vol" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume"></div>
         <label class="player-quality">Qualidade
           <select id="q">
-            <option value="auto" selected>Automática (equilíbrio)</option>
-            <option value="0">Original (sem limite)</option>
-            <option value="720:60:3500">720p 60 fps</option>
-            <option value="720:30:2500">720p 30 fps</option>
-            <option value="480:30:1200">480p 30 fps</option>
-            <option value="360:30:600">360p 30 fps</option>
+            <option value="auto" selected>Automática (recomendado)</option>
+            <option value="1080:60:6000">1080p · 60 FPS</option>
+            <option value="1080:30:4500">1080p · 30 FPS</option>
+            <option value="720:60:4000">720p · 60 FPS</option>
+            <option value="720:30:2500">720p · 30 FPS</option>
           </select>
         </label>
         <button id="pip" class="sec">Mini player</button>
@@ -1157,16 +1187,17 @@ async function applyCam(call) {
 
 function adaptiveProfiles() {
   const maxH = +$('res').value || 1080, maxF = +$('fps').value || 60;
+  // Perfis fechados: nunca reduzir abaixo de 720p nem ultrapassar a escolha do transmissor.
+  // O bitrate é um teto interno, não editável pelo usuário.
   const all = [
-    { h: 1440, f: 60, b: 10000 }, { h: 1080, f: 60, b: 6000 },
-    { h: 720, f: 60, b: 4000 }, { h: 540, f: 60, b: 2500 }, { h: 480, f: 60, b: 1800 },
-    { h: 1440, f: 30, b: 6500 }, { h: 1080, f: 30, b: 4000 },
-    { h: 720, f: 30, b: 2500 }, { h: 540, f: 30, b: 1500 }, { h: 480, f: 30, b: 1000 }
+    { h: 1080, f: 60, b: 6000 },
+    { h: 720, f: 60, b: 4000 },
+    { h: 1080, f: 30, b: 4500 },
+    { h: 720, f: 30, b: 2500 }
   ];
   const allowed = all.filter(x => x.h <= maxH && x.f <= maxF);
-  if ($('prio').value === 'res') allowed.sort((a, b) => b.h - a.h || b.f - a.f);
-  else allowed.sort((a, b) => b.f - a.f || b.h - a.h);
-  return allowed.length ? allowed : [{ h: Math.min(maxH, 480), f: Math.min(maxF, 30), b: 800 }];
+  allowed.sort((a, b) => b.f - a.f || b.h - a.h);
+  return allowed.length ? allowed : [{ h: 720, f: 30, b: 2500 }];
 }
 
 function adaptViewer(v, d) {
@@ -1243,7 +1274,7 @@ async function applyBr(call) {
     if (v) v.appliedBitrateKbps = targetBitrateKbps;
     e.scaleResolutionDownBy = q.h && capH > q.h ? capH / q.h : 1;
     if (q.f) e.maxFramerate = q.f; else delete e.maxFramerate;
-    p.degradationPreference = $('prio').value === 'res' ? 'maintain-resolution' : 'maintain-framerate';
+    p.degradationPreference = 'maintain-framerate';
     await s.setParameters(p);
   } catch (e) {}
 }
@@ -1253,11 +1284,6 @@ async function applyBr(call) {
   if (stream && (k === 'res' || k === 'fps')) stream.getVideoTracks()[0].applyConstraints(constraints()).catch(() => {});
   viewers.forEach(v => { v.tierIndex = 0; v.badSamples = 0; v.goodSamples = 0; applyBr(v.call); });
 });
-$('br').onchange = () => {
-  diagEvent('STREAM_SETTING_CHANGED', { setting: 'bitrateKbps', value: Number($('br').value) });
-  viewers.forEach(v => applyBr(v.call));
-};
-
 async function stats() {
   const statsStarted = performance.now();
   if (!viewers.size) {
