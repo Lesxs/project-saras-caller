@@ -1,0 +1,13 @@
+name = "saras-realtime-gateway"
+main = "worker/realtime-sfu.js"
+compatibility_date = "2026-12-18"
+workers_dev = true
+
+# Set secrets with: npx wrangler secret put REALTIME_SFU_APP_SECRET
+# and: npx wrangler secret put SARAS_GATEWAY_TOKEN
+# Keep SFU_ENABLED unset/false until the application, authentication,
+# room authorization, and budget controls have been reviewed and tested.
+[vars]
+SFU_ENABLED = "false"
+SFU_BUDGET_LIMIT_GB = "800"
+ALLOWED_ORIGINS = ""
