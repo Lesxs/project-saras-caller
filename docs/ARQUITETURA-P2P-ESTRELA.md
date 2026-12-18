@@ -66,3 +66,8 @@ A lista redundante de STUN está preparada no branch `feat/p2p-star-stun-resilie
 ## Validação pendente
 
 A sintaxe e o fluxo de compartilhamento precisam ser verificados em navegador real; a coleta de eventos e o comportamento ICE precisam ser exercitados em transmissão real com dois ou mais espectadores e redes distintas. A configuração de STUN e a topologia estão presentes no código, mas isso não comprova melhora de conectividade até os testes.
+
+
+## Estabilidade de FPS
+
+O pipeline e o método de medição/adaptação estão descritos em [Plano de estabilidade de 60 FPS](PLANO-ESTABILIDADE-FPS-60.md). A regra é medir cada fase separadamente e priorizar 720p60 antes de reduzir para 30 FPS, sem criar quadros artificiais. Android continua watch-only.
