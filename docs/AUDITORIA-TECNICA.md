@@ -383,3 +383,15 @@ Para cada mudança relevante que for proposta para integração:
 - Privacidade: o compartilhamento é iniciado somente pelo clique do usuário; não foi adicionado endpoint remoto, telemetria externa ou serviço pago. O filtro reduz dados sensíveis, mas deve ser conferido com relatórios reais antes de tratar a saída como prova formal de anonimização.
 - Validação pendente: compilar scripts inline, testar Web Share/clipboard em desktop e Android, conferir o tamanho do relatório e executar testes reais de transmissão em duas ou mais redes.
 - Nenhum merge, deploy ou publicação realizado.
+
+
+### 2026-12-18 — Instrumentação de captura e encoder para estabilidade de 60 FPS
+- Estado: implementado no branch `feat/p2p-star-stun-resilience`; scripts inline validados; teste real pendente.
+- O evento `CAPTURE_READY` registra FPS solicitado, FPS efetivo informado pela track, dimensões e limites/capacidades quando disponíveis.
+- `SENDER_SAMPLE` separa FPS por deltas de contadores, FPS de `media-source`, FPS codificado por delta e FPS informado por `outbound-rtp`; registra duração da janela, quadros codificados e descartes do encoder quando expostos.
+- A métrica `encodeMsPerFrameWindowAverage` é explicitamente uma média da janela entre amostras, não p95/p99.
+- O analista local aponta possível limitação na captura ou no encoder a partir da comparação dessas métricas.
+- Estratégia preservada: perfis FPS-first, `maintain-framerate`, bitrate adaptativo por espectador; sem quadros artificiais, TURN, SFU ou retransmissão.
+- Limitações: campos WebRTC variam por navegador; média de encode não mede p95/p99 nem a fila interna completa. A causa final exige comparar relatórios de transmissor e espectador.
+- Teste real pendente: desktop↔desktop em 1080p60/720p60, comparação RX 6700 XT/RTX 4070, múltiplos espectadores e desktop→Android (watch-only).
+- Nenhum merge, deploy ou publicação realizado.
