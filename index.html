@@ -349,8 +349,8 @@ li{border-radius:10px;border-color:rgba(115,139,190,.16);background:rgba(5,10,23
     </div>
 
     <div id="diagtools" class="box action-row hide" aria-live="polite">
-      <button id="diagcopy" class="sec" type="button">Copiar relatório da sessão</button>
-      <span id="diagstatus" class="mut">O relatório inclui métricas e eventos técnicos, sem nomes ou identificadores dos participantes.</span>
+      <button id="diagcopy" class="sec" type="button">Enviar diagnóstico para análise</button>
+      <span id="diagstatus" class="mut">O relatório é compacto e remove identificadores, endereços e URLs antes do compartilhamento.</span>
     </div>
 
     <div id="ai-diagnostics" class="box" aria-live="polite">
@@ -624,7 +624,7 @@ function aiAnalyze(event, data) {
 function diagBegin(context = 'transmitter') {
   sessionDiag = { context, startedAt: new Date().toISOString(), startedPerf: performance.now(), lines: [], chars: 0, dropped: 0 };
   $('diagtools').classList.add('hide');
-  $('diagcopy').textContent = 'Copiar relatório da última transmissão';
+  $('diagcopy').textContent = 'Enviar diagnóstico para análise';
   $('diagstatus').textContent = context === 'directory' ? 'Diagnóstico da descoberta do grupo sendo coletado.' : 'Diagnóstico sendo coletado durante a transmissão.';
   diagEvent('SESSION_START', {
     requestedResolution: Number($('res').value),
@@ -648,23 +648,115 @@ function diagFinish(reason) {
   try { localStorage.setItem(DIAG_STORAGE_KEY, lastSessionReport); } catch (e) {}
   $('diagtools').classList.remove('hide');
   aiRender();
-  $('diagcopy').textContent = context === 'directory' ? 'Copiar diagnóstico da descoberta' : 'Copiar relatório da última transmissão';
-  $('diagstatus').textContent = context === 'directory' ? 'Relatório de descoberta pronto. Copie para analisar o celular.' : 'Relatório pronto. Use o botão para copiar e enviar para análise.';
+  $('diagcopy').textContent = 'Enviar diagnóstico para análise';
+  $('diagstatus').textContent = context === 'directory' ? 'Relatório de descoberta pronto. Copie para analisar o celular.' : 'Relatório pronto. Use o botão para compartilhar com o ChatGPT ou copiar.';
+}
+
+function diagShareSanitize(value, key = '') {
+  const normalizedKey = String(key).replace(/([A-Z])/g, '_$1').toLowerCase();
+  if (/(^|_)(nick|peer_id|room_id|topic|token|secret|password|authorization|credential|address|ip|url|sdp|candidate_id|username|email)(_|$)/i.test(normalizedKey)) return undefined;
+  if (Array.isArray(value)) return value.map(v => diagShareSanitize(v)).filter(v => v !== undefined);
+  if (value && typeof value === 'object') {
+    const clean = {};
+    for (const [k, v] of Object.entries(value)) {
+      const safe = diagShareSanitize(v, k);
+      if (safe !== undefined) clean[k] = safe;
+    }
+    return clean;
+  }
+  if (typeof value === 'string') {
+    return value
+      .replace(/https?:\/\/[^\s"'<>]+/gi, '[URL removida]')
+      .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[IP removido]')
+      .replace(/\b(?:[a-f0-9]{1,4}:){2,}[a-f0-9:]{0,}\b/gi, '[IPv6 removido]')
+      .replace(/\bsv[a-f0-9]{20,}\b/gi, '[ID removido]')
+      .replace(/\b[a-f0-9]{32,}\b/gi, '[identificador removido]')
+      .slice(0, 240);
+  }
+  return value;
+}
+
+function diagShareLine(line) {
+  const match = String(line).match(/^(\+\d+(?:\.\d+)?s) ([A-Z0-9_]+) (.*)$/);
+  if (!match) return String(line).slice(0, 240);
+  try {
+    const data = diagShareSanitize(JSON.parse(match[3]));
+    return match[1] + ' ' + match[2] + ' ' + JSON.stringify(data || {});
+  } catch (e) {
+    return match[1] + ' ' + match[2] + ' [detalhes omitidos por segurança]';
+  }
+}
+
+function diagBuildShareReport() {
+  let sourceLines = [], startedAt = 'não informado', context = 'não informado', dropped = 0;
+  if (sessionDiag) {
+    sourceLines = sessionDiag.lines.slice();
+    startedAt = sessionDiag.startedAt;
+    context = sessionDiag.context || 'transmitter';
+    dropped = sessionDiag.dropped;
+  } else if (lastSessionReport) {
+    const rows = lastSessionReport.split('\n');
+    const start = rows.find(x => x.startsWith('Início: '));
+    const ctx = rows.find(x => x.startsWith('Contexto: '));
+    const drop = rows.find(x => x.startsWith('Linhas descartadas'));
+    if (start) startedAt = start.slice(8);
+    if (ctx) context = ctx.slice(10);
+    if (drop) dropped = Number((drop.match(/:\s*(\d+)/) || [])[1] || 0);
+    const marker = rows.indexOf('--- EVENTOS E AMOSTRAS ---');
+    sourceLines = marker >= 0 ? rows.slice(marker + 1) : rows.slice(-120);
+  }
+  if (!sourceLines.length && !aiFindings.size) return '';
+  const findings = [...aiFindings.values()].slice(-6).reverse();
+  const summary = findings.length
+    ? findings.map(x => '- ' + x.severity.toUpperCase() + ': ' + x.title + ' — ' + x.detail + ' Próxima ação: ' + x.action).join('\n')
+    : '- O analista local não identificou uma falha conclusiva; confira os eventos técnicos abaixo.';
+  const recent = sourceLines.slice(-120).map(diagShareLine);
+  const header = [
+    'S.A.R.A.S. CALLER — DIAGNÓSTICO PARA ANÁLISE',
+    'Relatório compacto; gerado localmente. Nenhum dado foi enviado automaticamente.',
+    'Início: ' + startedAt,
+    'Contexto: ' + context,
+    'Eventos omitidos pelo limite interno: ' + dropped,
+    '',
+    'RESUMO DO ANALISTA LOCAL',
+    summary,
+    '',
+    'ÚLTIMOS EVENTOS TÉCNICOS (até 120)'
+  ].join('\n');
+  let report = header + '\n' + recent.join('\n');
+  const maxChars = 16000;
+  if (report.length > maxChars) report = report.slice(0, maxChars - 40) + '\n[relatório limitado a 16 mil caracteres]';
+  return report;
 }
 
 async function copyDiagReport() {
-  const report = diagBuildReport(!!sessionDiag);
-  if (!report) return;
+  const report = diagBuildShareReport();
+  if (!report) {
+    $('diagstatus').textContent = 'Ainda não há eventos suficientes. Inicie ou tente uma transmissão primeiro.';
+    return;
+  }
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title: 'Diagnóstico S.A.R.A.S. Caller', text: report });
+      $('diagstatus').textContent = 'Compartilhamento aberto. Selecione o ChatGPT para enviar o relatório.';
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') {
+        $('diagstatus').textContent = 'Compartilhamento cancelado. O relatório continua disponível neste navegador.';
+        return;
+      }
+    }
+  }
   try {
     await navigator.clipboard.writeText(report);
-    $('diagstatus').textContent = 'Diagnóstico copiado.';
+    $('diagstatus').textContent = 'Diagnóstico copiado. Cole o conteúdo aqui no ChatGPT.';
   } catch (e) {
     const area = document.createElement('textarea');
     area.value = report; area.setAttribute('readonly', '');
     area.style.position = 'fixed'; area.style.opacity = '0';
     document.body.appendChild(area); area.select();
     const ok = document.execCommand('copy'); area.remove();
-    $('diagstatus').textContent = ok ? 'Diagnóstico copiado.' : 'Não foi possível copiar automaticamente. Verifique a permissão da área de transferência.';
+    $('diagstatus').textContent = ok ? 'Diagnóstico copiado. Cole o conteúdo aqui no ChatGPT.' : 'Não foi possível compartilhar ou copiar automaticamente neste navegador.';
   }
 }
 
