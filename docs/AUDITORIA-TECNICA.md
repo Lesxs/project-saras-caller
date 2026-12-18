@@ -332,3 +332,21 @@ Para cada mudança relevante que for proposta para integração:
 - O teto de bitrate é reaplicado quando a estimativa suavizada de banda muda pelo menos 15%, evitando chamadas de `setParameters()` em toda amostra.
 - Complemento de diagnóstico: calcula o atraso médio de enfileiramento de pacotes no transmissor a partir de `totalPacketSendDelay / packetsSent` por intervalo e registra `targetBitrate`, quando expostos pelo navegador. Atraso de fila acima de 50 ms também sinaliza pressão de rede.
 - Recuperação de conexão: no transmissor, um estado WebRTC `disconnected` persistente por 6 segundos agora solicita reconexão do espectador; se a conexão voltar a `connected`, o temporizador é cancelado. Estados `failed/closed` continuam acionando recuperação imediata. Isso evita reiniciar por oscilações curtas e reduz espera em desconexões persistentes.
+
+
+### 2026-12-17 — Perfis fixos de transmissão e atualização visual
+- Estado: implementado na branch `feat/cloudflare-sfu-safe-fallback`; validação sintática e teste real ainda pendentes.
+- Objetivo: remover o bitrate editável, limitar as escolhas a 720p/1080p e 30/60 FPS, e melhorar a hierarquia visual da interface antes da integração SFU.
+- Arquivos alterados: `index.html`, `sw.js`.
+- Mudanças:
+  - Removidas as opções 1440p, bitrate manual e prioridade manual.
+  - Mantidos somente 720p/1080p e 30/60 FPS na transmissão.
+  - Bitrate interno fixado por perfil: 1080p60 = 6 Mbps; 1080p30 = 4,5 Mbps; 720p60 = 4 Mbps; 720p30 = 2,5 Mbps. A adaptação por espectador pode reduzir dentro desses quatro perfis, sem cair abaixo de 720p.
+  - O espectador também recebe somente perfis 720p/1080p, 30/60 FPS ou modo automático.
+  - Interface recebeu ajustes de hierarquia, espaçamento, contraste, cards, controles e responsividade.
+  - Cache do service worker atualizado para evitar servir a interface anterior.
+- Validação automática: pendente nesta etapa.
+- Teste real: pendente; testar desktop transmissor, Android espectador, captura de áudio, entrada/saída e adaptação.
+- Limitação: esta etapa não implementa ainda o fallback Cloudflare SFU. A arquitetura SFU exige Worker backend para guardar App Secret, gerenciar sessões/publicações e encaminhar sinalização; credenciais nunca devem ser expostas no navegador.
+- Segurança financeira: SFU permanece desativado. Nenhuma aplicação SFU foi criada, nenhuma chave foi configurada e nenhuma cobrança/assinatura foi habilitada. A ativação fica bloqueada até existir mecanismo confiável de corte antes de qualquer excedente faturável.
+- Próximo passo: validar a interface e desenhar/implementar o backend Worker + Durable Object e o fallback P2P→SFU em ambiente de teste, sem publicar em produção.
