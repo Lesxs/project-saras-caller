@@ -577,10 +577,15 @@ function aiAnalyze(event, data) {
     if (data.state === 'failed') aiReport('webrtc-failed','error','Conexão WebRTC falhou','A conexão de mídia entrou no estado failed. Pode ser bloqueio de rede, NAT restritivo ou rota ICE indisponível.','Tentar reconectar; se persistir, avaliar fallback SFU somente se houver orçamento liberado.');
     else if (data.state === 'connected') aiResolve('webrtc-failed');
     else if (data.state === 'disconnected') aiReport('webrtc-disconnected','warn','Conexão instável','O WebRTC perdeu conectividade temporariamente. Ainda pode se recuperar sem trocar de rota.','Aguardar a janela de recuperação automática antes de trocar de rota.');
-    else if (data.state === 'connected') aiResolve('webrtc-disconnected');
   }
   if (event === 'VIEWER_CALL_ERROR' || event === 'VIEWER_PEER_ERROR') {
     aiReport('call-error','error','Erro ao estabelecer a transmissão','O navegador informou erro na chamada ou no peer. A causa exata depende das métricas ICE e da negociação.','Tentar reconectar e verificar se a sinalização continua acessível.');
+  }
+  if (event === 'VIEWER_RETRY_EXHAUSTED' || event === 'VIEWER_PEER_DISCONNECTED') {
+    aiReport('retries-exhausted','error','Reconexão P2P não conseguiu estabilizar','O navegador esgotou tentativas ou perdeu o peer de sinalização. Isso não prova, sozinho, que o SFU resolverá o problema.','Verificar se a sinalização está acessível e só então avaliar outra rota.');
+  }
+  if (event === 'SENDER_RTC_ICE_CANDIDATE_ERROR' || event === 'VIEWER_RTC_ICE_CANDIDATE_ERROR') {
+    aiReport('ice-candidate-error','warn','Erro ao descobrir rota de rede','O navegador encontrou erro ao coletar candidato ICE. Pode haver bloqueio de UDP, NAT ou restrição de rede.','Tentar outra rede; aguardar o diagnóstico ICE antes de concluir que P2P falhou.');
   }
   if (event === 'VIEWER_MEDIA_STREAM_TIMEOUT') {
     aiReport('stream-timeout','warn','Vídeo demorou para chegar','A negociação não entregou o fluxo de mídia dentro do tempo esperado.','Verificar a rota de rede e tentar nova conexão.');
@@ -638,6 +643,7 @@ function diagFinish(reason) {
   sessionDiag = null;
   try { localStorage.setItem(DIAG_STORAGE_KEY, lastSessionReport); } catch (e) {}
   $('diagtools').classList.remove('hide');
+  aiRender();
   $('diagcopy').textContent = context === 'directory' ? 'Copiar diagnóstico da descoberta' : 'Copiar relatório da última transmissão';
   $('diagstatus').textContent = context === 'directory' ? 'Relatório de descoberta pronto. Copie para analisar o celular.' : 'Relatório pronto. Use o botão para copiar e enviar para análise.';
 }
