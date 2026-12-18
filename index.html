@@ -409,11 +409,15 @@ const say = (t, bad) => { $('msg').textContent = t || ''; $('msg').style.color =
 const tag = (t, on) => { $('tag').textContent = t; $('tag').classList.toggle('on', !!on); };
 const token = () => { const a = new Uint8Array(16); crypto.getRandomValues(a); return Array.from(a, b => b.toString(16).padStart(2, '0')).join(''); };
 const NTFY = 'https://ntfy.sh/';
-// STUN redundante melhora a descoberta de rotas; TURN não é incluído sem credenciais confiáveis.
+// P2P em estrela: cada espectador recebe uma conexão direta com o transmissor.
+// STUN só descobre rotas; não retransmite mídia. Sem TURN e sem serviços pagos.
 const RTC_CONFIG = { iceServers: [
   { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' }
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun3.l.google.com:19302' },
+  { urls: 'stun:stun4.l.google.com:19302' }
 ], iceCandidatePoolSize: 10 };
 let camBr = 900000, camH = 0, actx, alertTimer, titleTimer, alertBeeps = 0;
 const baseTitle = document.title;
@@ -574,7 +578,7 @@ function aiAnalyze(event, data) {
     return;
   }
   if (event === 'VIEWER_WEBRTC_STATE') {
-    if (data.state === 'failed') aiReport('webrtc-failed','error','Conexão WebRTC falhou','A conexão de mídia entrou no estado failed. Pode ser bloqueio de rede, NAT restritivo ou rota ICE indisponível.','Tentar reconectar; se persistir, avaliar fallback SFU somente se houver orçamento liberado.');
+    if (data.state === 'failed') aiReport('webrtc-failed','error','Conexão WebRTC falhou','A conexão de mídia entrou no estado failed. Pode ser bloqueio de rede, NAT restritivo ou rota ICE indisponível.','Tentar reconectar; se persistir, conferir a coleta ICE e testar outra rede se a rota direta continuar falhando.');
     else if (data.state === 'connected') aiResolve('webrtc-failed');
     else if (data.state === 'disconnected') aiReport('webrtc-disconnected','warn','Conexão instável','O WebRTC perdeu conectividade temporariamente. Ainda pode se recuperar sem trocar de rota.','Aguardar a janela de recuperação automática antes de trocar de rota.');
   }
@@ -582,7 +586,7 @@ function aiAnalyze(event, data) {
     aiReport('call-error','error','Erro ao estabelecer a transmissão','O navegador informou erro na chamada ou no peer. A causa exata depende das métricas ICE e da negociação.','Tentar reconectar e verificar se a sinalização continua acessível.');
   }
   if (event === 'VIEWER_RETRY_EXHAUSTED' || event === 'VIEWER_PEER_DISCONNECTED') {
-    aiReport('retries-exhausted','error','Reconexão P2P não conseguiu estabilizar','O navegador esgotou tentativas ou perdeu o peer de sinalização. Isso não prova, sozinho, que o SFU resolverá o problema.','Verificar se a sinalização está acessível e só então avaliar outra rota.');
+    aiReport('retries-exhausted','error','Reconexão P2P não conseguiu estabilizar','O navegador esgotou tentativas ou perdeu o peer de sinalização. Isso indica que a conexão direta não estabilizou; STUN não consegue retransmitir mídia.','Verificar a sinalização, aguardar nova coleta ICE e tentar outra rede.');
   }
   if (event === 'SENDER_RTC_ICE_CANDIDATE_ERROR' || event === 'VIEWER_RTC_ICE_CANDIDATE_ERROR') {
     aiReport('ice-candidate-error','warn','Erro ao descobrir rota de rede','O navegador encontrou erro ao coletar candidato ICE. Pode haver bloqueio de UDP, NAT ou restrição de rede.','Tentar outra rede; aguardar o diagnóstico ICE antes de concluir que P2P falhou.');
@@ -592,7 +596,7 @@ function aiAnalyze(event, data) {
   }
   if (event === 'SENDER_SAMPLE') {
     const state = data.connectionState || data.iceConnectionState;
-    if (state === 'failed') aiReport('sender-ice-failed','error','Rota P2P indisponível','O transmissor reportou falha na conexão WebRTC.','Executar recuperação P2P; fallback só depois de falha confirmada e autorização do orçamento.');
+    if (state === 'failed') aiReport('sender-ice-failed','error','Rota P2P indisponível','O transmissor reportou falha na conexão WebRTC.','Executar recuperação P2P; conferir os candidatos ICE coletados pelos servidores STUN.');
     else if (state === 'connected' || state === 'completed') aiResolve('sender-ice-failed');
     if (data.qualityLimitation === 'cpu') aiReport('encoder-pressure','warn','Limitação de processamento/encoder','O navegador indicou que a codificação está limitada por processamento.','Reduzir de 1080p60 para um perfil permitido de 720p ou 30 FPS.');
     else if (data.qualityLimitation !== 'cpu') aiResolve('encoder-pressure');
@@ -605,7 +609,7 @@ function aiAnalyze(event, data) {
     else if (remote) aiResolve('remote-freezes');
   }
   if (event === 'VIEWER_MEDIA_SAMPLE') {
-    if (data.iceConnectionState === 'failed' || data.connectionState === 'failed') aiReport('viewer-ice-failed','error','Conexão do espectador falhou','O receptor reportou falha na conexão WebRTC.','Tentar reconectar; considerar fallback apenas após confirmar falha P2P.');
+    if (data.iceConnectionState === 'failed' || data.connectionState === 'failed') aiReport('viewer-ice-failed','error','Conexão do espectador falhou','O receptor reportou falha na conexão WebRTC.','Tentar reconectar; testar outra rede, pois STUN não contorna todo tipo de NAT/firewall.');
     else if (data.connectionState === 'connected') aiResolve('viewer-ice-failed');
     if (data.packetLossPercent >= 5) aiReport('viewer-loss','warn','Perda de pacotes no recebimento','O espectador está perdendo pacotes, o que pode causar artefatos ou congelamentos.','Observar a tendência e testar uma qualidade inferior se necessário.');
     else aiResolve('viewer-loss');

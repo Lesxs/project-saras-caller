@@ -334,35 +334,35 @@ Para cada mudança relevante que for proposta para integração:
 - Recuperação de conexão: no transmissor, um estado WebRTC `disconnected` persistente por 6 segundos agora solicita reconexão do espectador; se a conexão voltar a `connected`, o temporizador é cancelado. Estados `failed/closed` continuam acionando recuperação imediata. Isso evita reiniciar por oscilações curtas e reduz espera em desconexões persistentes.
 
 
+
 ### 2026-12-17 — Perfis fixos de transmissão e atualização visual
-- Estado: implementado na branch `feat/cloudflare-sfu-safe-fallback`; validação sintática e teste real ainda pendentes.
-- Objetivo: remover o bitrate editável, limitar as escolhas a 720p/1080p e 30/60 FPS, e melhorar a hierarquia visual da interface antes da integração SFU.
+- Estado: implementado na branch de preparação P2P; validação sintática anterior concluída; teste real ainda pendente.
+- Objetivo: limitar as escolhas a 720p/1080p e 30/60 FPS, remover controles manuais de bitrate e melhorar a hierarquia visual.
 - Arquivos alterados: `index.html`, `sw.js`.
 - Mudanças:
   - Removidas as opções 1440p, bitrate manual e prioridade manual.
-  - Mantidos somente 720p/1080p e 30/60 FPS na transmissão.
-  - Bitrate interno fixado por perfil: 1080p60 = 6 Mbps; 1080p30 = 4,5 Mbps; 720p60 = 4 Mbps; 720p30 = 2,5 Mbps. A adaptação por espectador pode reduzir dentro desses quatro perfis, sem cair abaixo de 720p.
-  - O espectador também recebe somente perfis 720p/1080p, 30/60 FPS ou modo automático.
-  - Interface recebeu ajustes de hierarquia, espaçamento, contraste, cards, controles e responsividade.
-  - Cache do service worker atualizado para evitar servir a interface anterior.
-- Validação automática: pendente nesta etapa.
-- Teste real: pendente; testar desktop transmissor, Android espectador, captura de áudio, entrada/saída e adaptação.
-- Limitação: esta etapa não implementa ainda o fallback Cloudflare SFU. A arquitetura SFU exige Worker backend para guardar App Secret, gerenciar sessões/publicações e encaminhar sinalização; credenciais nunca devem ser expostas no navegador.
-- Segurança financeira: SFU permanece desativado. Nenhuma aplicação SFU foi criada, nenhuma chave foi configurada e nenhuma cobrança/assinatura foi habilitada. A ativação fica bloqueada até existir mecanismo confiável de corte antes de qualquer excedente faturável.
-- Próximo passo: validar a interface e desenhar/implementar o backend Worker + Durable Object e o fallback P2P→SFU em ambiente de teste, sem publicar em produção.
-
+  - Mantidos somente 720p/1080p e 30/60 FPS.
+  - Tetos internos por perfil: 1080p60 = 6 Mbps; 1080p30 = 4,5 Mbps; 720p60 = 4 Mbps; 720p30 = 2,5 Mbps.
+  - A adaptação por espectador pode reduzir dentro dos perfis permitidos, sem cair abaixo de 720p.
+  - Cache do service worker atualizado.
+- Teste real: desktop↔desktop e desktop→Android ainda pendentes.
 
 ### 2026-12-17 — Analista local de diagnóstico
-- Estado: primeira versão implementada na branch `feat/cloudflare-sfu-safe-fallback`; validação sintática concluída; testes reais de transmissão ainda pendentes.
+- Estado: primeira versão implementada; validação sintática anterior concluída; testes reais de transmissão pendentes.
 - Objetivo: identificar automaticamente sintomas comuns de falha e qualidade ruim sem exigir que o usuário copie relatórios técnicos.
-- Arquivo alterado: `index.html`.
 - Implementação:
   - Painel "Analista inteligente S.A.R.A.S." dentro da interface.
-  - Análise local no navegador, sem API externa, sem custo de IA e sem enviar logs a terceiros.
-  - Regras sobre estados WebRTC/ICE, erros de chamada, timeout de mídia, limitação por CPU/banda, perda de pacotes, RTT, congelamentos e diferença entre FPS recebido e decodificado.
-  - Apresenta possíveis causas e próximas ações em linguagem simples; mantém os últimos avisos relevantes da sessão.
-  - O relatório técnico completo continua disponível como recurso opcional para investigação avançada.
-- Privacidade: o analisador usa os eventos e métricas já coletados localmente. Não envia telemetria a um serviço externo.
-- Limitações: trata-se de diagnóstico heurístico, não de IA generativa nem de prova definitiva da causa. As conclusões dependem das métricas que o navegador disponibiliza e precisam ser ajustadas com testes em redes e dispositivos reais.
-- Segurança financeira: o analista não ativa SFU nem autoriza consumo. A decisão de fallback e o bloqueio de orçamento permanecem controles separados e determinísticos.
-- Validação: scripts inline compilados com `new Function`; nenhum ID HTML duplicado encontrado. Testes reais desktop↔desktop e desktop→Android ainda pendentes.
+  - Análise heurística local, sem API externa, sem custo de IA e sem envio de logs a terceiros.
+  - Regras sobre estados WebRTC/ICE, erros de chamada, timeout de mídia, limitação por CPU/banda, perda de pacotes, RTT, congelamentos e gargalos de decodificação.
+  - Apresenta possíveis causas e próximas ações em linguagem simples.
+- Limitações: é um diagnóstico heurístico, não uma IA generativa nem prova definitiva da causa. As conclusões dependem das métricas expostas pelo navegador e precisam ser ajustadas com testes reais.
+
+### 2026-12-18 — P2P em estrela e redundância STUN
+- Decisão de arquitetura: manter PeerJS/WebRTC em topologia estrela. O transmissor abre uma conexão direta independente para cada espectador; os espectadores não retransmitem mídia entre si.
+- Transporte: P2P direto como única rota de mídia nesta etapa. Não há servidor de retransmissão de vídeo.
+- Descoberta ICE: configurados Cloudflare STUN e os endpoints públicos Google STUN 0–4 como fontes redundantes de candidatos.
+- Aplicação: a mesma configuração ICE é entregue ao PeerJS do transmissor e ao PeerJS usado para receber/visualizar; o WebRTC coleta candidatos conforme a disponibilidade de cada servidor.
+- Limitação fundamental: múltiplos STUN não substituem TURN e não garantem conexão em redes com NAT simétrico, UDP bloqueado ou firewalls restritivos. Nesses casos, a conexão pode falhar mesmo com vários STUN.
+- Custo e privacidade: nenhum serviço pago, cartão, credencial TURN ou retransmissão de mídia foi adicionado.
+- Validação automática desta alteração: pendente. Testar sintaxe, coleta ICE e conexão real em redes distintas antes de integrar à versão principal.
+- Teste de aceitação: desktop transmissor com dois ou mais espectadores, desktop↔desktop, desktop→Android (Android somente espectador), reconexão, áudio, vídeo e estabilidade em 720p/1080p a 30/60 FPS.
