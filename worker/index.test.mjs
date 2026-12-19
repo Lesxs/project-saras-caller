@@ -120,3 +120,37 @@ test('limita rajadas por grupo sem publicar acima do teto', async () => {
     assert.equal(publishes, 20);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+
+test('aceita código personalizado compatível com setGroup do cliente', async () => {
+  let published = false;
+  globalThis.fetch = async (url, init) => {
+    published = true;
+    const sent = JSON.parse(init.body);
+    assert.match(sent.topic, /^tp[a-f0-9]{40}$/);
+    return new Response('', { status: 200 });
+  };
+  try {
+    const custom = { code: 'Meu grupo! 2026', message: { t: 'on', id: 'svabc123', name: 'Teste', visibility: 'private' } };
+    const response = await handleRequest(request(custom, { 'CF-Connecting-IP': '198.51.100.91' }));
+    assert.equal(response.status, 200);
+    assert.equal(published, true);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('rejeita códigos com caracteres de controle e códigos excessivamente longos', async () => {
+  let published = false;
+  globalThis.fetch = async () => { published = true; return new Response('', { status: 200 }); };
+  try {
+    const invalid = [
+      { code: 'grupo\ninvalido', message: validBody.message },
+      { code: 'x'.repeat(129), message: validBody.message }
+    ];
+    for (const body of invalid) {
+      const response = await handleRequest(request(body));
+      assert.equal(response.status, 400);
+      assert.equal((await response.json()).errorCode, 'invalid_group_code');
+    }
+    assert.equal(published, false);
+  } finally { globalThis.fetch = originalFetch; }
+});
