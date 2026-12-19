@@ -1,0 +1,16 @@
+name: Validate S.A.R.A.S Caller
+on:
+  push:
+  pull_request:
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate inline JavaScript, manifest and IDs
+        run: node scripts/validate.mjs
+      - name: Test directory Worker
+        run: node --test worker/index.test.mjs

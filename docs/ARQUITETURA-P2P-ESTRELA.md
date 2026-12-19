@@ -71,3 +71,10 @@ A sintaxe e o fluxo de compartilhamento precisam ser verificados em navegador re
 ## Estabilidade de FPS
 
 O pipeline e o método de medição/adaptação estão descritos em [Plano de estabilidade de 60 FPS](PLANO-ESTABILIDADE-FPS-60.md). A regra é medir cada fase separadamente e priorizar 720p60 antes de reduzir para 30 FPS, sem criar quadros artificiais. Android continua watch-only.
+
+
+## Correção do diretório — 2026-12-18
+
+A publicação de anúncios não pode ser feita diretamente pelo navegador para ntfy.sh: o serviço bloqueia publicações originadas de páginas de terceiros. O cliente continua usando SSE para receber anúncios, mas a publicação on/off agora passa por um Cloudflare Worker server-side. O Worker usa a API JSON correta do ntfy (POST na raiz com topic e message no corpo) e não transporta mídia.
+
+O Worker é apenas um relay de sinalização/descoberta, sem armazenamento, TURN ou SFU. A mídia permanece WebRTC P2P em estrela. A prévia da branch é servida pelo próprio Worker e não substitui o GitHub Pages de produção. A implantação e o teste em navegador ainda são necessários.
