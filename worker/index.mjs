@@ -90,7 +90,7 @@ async function publish(request) {
   const message = body && body.message;
   // O cliente aceita códigos personalizados; valide o mesmo contrato sem restringir
   // a alfabeto ASCII. Bloqueie controles e limite o tamanho para manter o payload seguro.
-  if (code.length < 8 || code.length > 128 || /[\\u0000-\\u001F\\u007F]/.test(code)) {
+  if (code.length < 8 || code.length > 128 || /[\u0000-\u001F\u007F]/.test(code)) {
     return json({ ok: false, errorCode: 'invalid_group_code' }, 400, origin);
   }
   if (!message || typeof message !== 'object' || !['on', 'off'].includes(message.t)) {
